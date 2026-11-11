@@ -2,6 +2,28 @@ import React from 'react';
 import { Clock } from 'lucide-react';
 
 /**
+ * Format a timestamp into date and local 12-hour time (e.g., "11 Nov 2026, 06:15 PM")
+ */
+export const formatTicketDateTime = (dateValue) => {
+  if (!dateValue) return '—';
+  const d = new Date(dateValue);
+  if (isNaN(d.getTime())) return '—';
+
+  const datePart = d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  return `${datePart}, ${timePart}`;
+};
+
+/**
  * Format a timestamp into local 12-hour time (e.g., "10:30 AM")
  * If referenceDate is provided and the calendar days differ, includes date hint (e.g. "12:15 PM (05 Nov)")
  */
@@ -65,7 +87,7 @@ export const formatLiveDurationText = (startMs, currentMs, includeSeconds = true
 
 /**
  * Shared TicketWorkingDuration Component
- * Renders Start Time, Stop Time, and Total Working Duration.
+ * Renders Created Date/Time, Start Time, Stop Time, and Total Working Duration.
  * Supports active live ticking, completed tickets, and pending tickets.
  */
 const TicketWorkingDuration = ({
@@ -86,24 +108,42 @@ const TicketWorkingDuration = ({
 
   const startTime = ticket.startTime || ticket.startedAt;
   const stopTime = ticket.stopTime || ticket.stoppedAt;
+  const createdDateTime = formatTicketDateTime(ticket.createdAt);
 
-  // 1. Pending / Unstarted ticket: NEVER show fabricated times
+  // 1. Pending / Unstarted ticket: Display ticket created date and Not Started status
   if (!isRunning && !isCompleted && !startTime) {
     return (
-      <span
-        className="badge bg-light text-muted border fw-normal py-1 px-2 font-monospace"
-        style={{ fontSize: '0.72rem' }}
-        title="Service has not been started yet"
+      <div
+        className="working-duration-card d-flex flex-column gap-0.5"
+        style={{ minWidth: compact ? '135px' : '150px', fontSize: '0.74rem' }}
       >
-        Not Started
-      </span>
+        {/* Ticket Created Date */}
+        <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
+          <span className="text-secondary fw-semibold">Created:</span>
+          <span className="font-monospace fw-bold text-dark">
+            {createdDateTime}
+          </span>
+        </div>
+
+        {/* Status */}
+        <div className="d-flex align-items-center justify-content-between pt-0.5 mt-0.5 border-top text-muted" style={{ fontSize: '0.71rem' }}>
+          <span className="text-secondary fw-semibold">Status:</span>
+          <span
+            className="badge bg-light text-muted border fw-normal py-0.5 px-1.5 font-monospace"
+            style={{ fontSize: '0.70rem' }}
+            title="Service has not been started yet"
+          >
+            Not Started
+          </span>
+        </div>
+      </div>
     );
   }
 
   const startLabel = compact ? 'Start:' : 'Started:';
   const stopLabel = compact ? 'Stop:' : 'Stopped:';
 
-  // 2. Active / In-Progress ticket: live running timer
+  // 2. Active / In-Progress ticket: live running timer with created date
   if (isRunning && startTime) {
     const startMs = new Date(startTime).getTime();
     const liveText = formatLiveDurationText(startMs, currentTime, showSecondsInLive);
@@ -111,8 +151,16 @@ const TicketWorkingDuration = ({
     return (
       <div
         className="working-duration-card d-flex flex-column gap-0.5"
-        style={{ minWidth: compact ? '128px' : '142px', fontSize: '0.74rem' }}
+        style={{ minWidth: compact ? '135px' : '150px', fontSize: '0.74rem' }}
       >
+        {/* Ticket Created Date */}
+        <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
+          <span className="text-secondary fw-semibold">Created:</span>
+          <span className="font-monospace fw-bold text-dark">
+            {createdDateTime}
+          </span>
+        </div>
+
         {/* Start Time */}
         <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
           <span className="text-secondary fw-semibold">{startLabel}</span>
@@ -149,7 +197,7 @@ const TicketWorkingDuration = ({
     );
   }
 
-  // 3. Completed ticket: finalized timestamps and total duration
+  // 3. Completed ticket: finalized timestamps, total duration, and created date
   if (isCompleted || stopTime) {
     let totalSecs = 0;
     if (ticket.totalWorkingSeconds) {
@@ -176,8 +224,16 @@ const TicketWorkingDuration = ({
     return (
       <div
         className="working-duration-card d-flex flex-column gap-0.5"
-        style={{ minWidth: compact ? '128px' : '142px', fontSize: '0.74rem' }}
+        style={{ minWidth: compact ? '135px' : '150px', fontSize: '0.74rem' }}
       >
+        {/* Ticket Created Date */}
+        <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
+          <span className="text-secondary fw-semibold">Created:</span>
+          <span className="font-monospace fw-bold text-dark">
+            {createdDateTime}
+          </span>
+        </div>
+
         {/* Start Time */}
         <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
           <span className="text-secondary fw-semibold">{startLabel}</span>
@@ -203,9 +259,20 @@ const TicketWorkingDuration = ({
 
   // Fallback for safety
   return (
-    <span className="badge bg-light text-muted border fw-normal py-1 px-2 font-monospace" style={{ fontSize: '0.72rem' }}>
-      Not Started
-    </span>
+    <div
+      className="working-duration-card d-flex flex-column gap-0.5"
+      style={{ minWidth: compact ? '135px' : '150px', fontSize: '0.74rem' }}
+    >
+      <div className="d-flex align-items-center justify-content-between text-muted" style={{ fontSize: '0.71rem' }}>
+        <span className="text-secondary fw-semibold">Created:</span>
+        <span className="font-monospace fw-bold text-dark">
+          {createdDateTime}
+        </span>
+      </div>
+      <span className="badge bg-light text-muted border fw-normal py-1 px-2 font-monospace" style={{ fontSize: '0.70rem' }}>
+        Not Started
+      </span>
+    </div>
   );
 };
 

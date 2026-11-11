@@ -14,6 +14,7 @@ export const erpApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
   getCompaniesForTicket: () => axiosClient.get('/tickets/companies'),
+  getEmployeesForTicket: () => axiosClient.get('/tickets/employees'),
 
   // ── SALARY: Admin APIs ──────────────────────────────────────────
   // Issue salary advance to employee (admin)

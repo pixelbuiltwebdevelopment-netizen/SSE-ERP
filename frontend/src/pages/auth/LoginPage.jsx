@@ -202,6 +202,7 @@ const LoginPage = () => {
             style={{
               letterSpacing: '-0.02em',
               fontSize: '1.35rem',
+              fontWeight: '800',
             }}
           >
             Satya Sai Electricals
@@ -212,13 +213,14 @@ const LoginPage = () => {
               fontSize: '10.5px',
               letterSpacing: '0.1em',
               color: '#475569',
+              fontWeight: '700',
             }}
           >
             SSE ENTERPRISE OPERATIONS ERP
           </span>
-          <p className="small text-muted mt-1 mb-2" style={{ fontSize: '0.82rem' }}>
+          <p className="small mt-1 mb-2 fw-bold" style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0f172a' }}>
             Enterprise ERP for{' '}
-            <strong style={{ color: '#0052cc' }}>Electrical Service Operations</strong>
+            <strong style={{ color: '#0052cc', fontWeight: '800' }}>Electrical Service Operations</strong>
           </p>
         </div>
 
@@ -259,16 +261,25 @@ const LoginPage = () => {
                     letterSpacing: '-0.02em',
                     fontSize: 'clamp(1.2rem, 2vw, 1.45rem)',
                     lineHeight: 1.15,
+                    fontWeight: '800',
                   }}
                 >
                   Satya Sai Electricals
                 </h4>
                 <span
-                  className="fw-bold text-uppercase d-block mt-0.5"
+                  className="fw-bold text-uppercase d-inline-block mt-0.5"
                   style={{
                     fontSize: '11px',
                     letterSpacing: '0.12em',
-                    color: '#475569',
+                    color: '#ffffff',
+                    fontWeight: '700',
+                    background: 'rgba(15, 23, 42, 0.55)',
+                    backdropFilter: 'blur(6px)',
+                    WebkitBackdropFilter: 'blur(6px)',
+                    padding: '2.5px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    textShadow: '0 1px 2px rgba(0, 0, 0, 0.25)',
                   }}
                 >
                   SSE ENTERPRISE OPERATIONS ERP
@@ -279,12 +290,13 @@ const LoginPage = () => {
             {/* Hero Headline & Subtitle */}
             <div className="mb-4 mb-xl-5">
               <h1
-                className="fw-extrabold mb-3"
+                className="fw-bold mb-3"
                 style={{
                   fontSize: 'clamp(2.1rem, 3.8vw, 3.4rem)',
                   lineHeight: 1.14,
                   letterSpacing: '-0.03em',
                   color: '#0f172a',
+                  fontWeight: '800',
                 }}
               >
                 Enterprise ERP for{' '}
@@ -295,25 +307,42 @@ const LoginPage = () => {
                     WebkitBackgroundClip: 'text',
                     WebkitTextFillColor: 'transparent',
                     display: 'inline-block',
+                    fontWeight: '800',
                   }}
                 >
                   Electrical Service Operations
                 </span>
               </h1>
 
-              <p
+              {/* Subtitle with small bg grey layer */}
+              <div
                 className="mb-4"
                 style={{
-                  fontSize: 'clamp(0.95rem, 1.35vw, 1.08rem)',
-                  lineHeight: 1.65,
-                  color: '#334155',
+                  display: 'inline-block',
+                  background: 'rgba(15, 23, 42, 0.62)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255, 255, 255, 0.16)',
+                  borderRadius: '12px',
+                  padding: '12px 18px',
                   maxWidth: '560px',
-                  fontWeight: '500',
+                  boxShadow: '0 8px 24px -4px rgba(0, 0, 0, 0.25)',
                 }}
               >
-                Manage service calls, field assignments, ticket dispatching,
-                expenses, and compliance — all in one unified platform.
-              </p>
+                <p
+                  className="mb-0 fw-bold"
+                  style={{
+                    fontSize: 'clamp(0.95rem, 1.35vw, 1.08rem)',
+                    lineHeight: 1.65,
+                    color: '#ffffff',
+                    fontWeight: '700',
+                    textShadow: '0 1px 2px rgba(0, 0, 0, 0.3)',
+                  }}
+                >
+                  Manage service calls, field assignments, ticket dispatching,
+                  expenses, and compliance — all in one unified platform.
+                </p>
+              </div>
 
               {/* Cyan-Blue Accent Underline Bar */}
               <div
@@ -394,7 +423,7 @@ const LoginPage = () => {
               </div>
 
               {/* Welcome Back & Subtitle */}
-              <div className="text-center mb-4">
+              {/* <div className="text-center mb-4">
                 <h2
                   className="fw-bold mb-1"
                   style={{
@@ -408,7 +437,7 @@ const LoginPage = () => {
                 <p className="text-muted mb-0" style={{ fontSize: '0.86rem' }}>
                   Sign in with your corporate credentials to continue
                 </p>
-              </div>
+              </div> */}
 
               {/* Error Alert Display */}
               {error && (
@@ -589,13 +618,13 @@ const LoginPage = () => {
 
               {/* Security Badge & Copyright Footer */}
               <div className="text-center pt-2">
-                <div
+                {/* <div
                   className="d-flex align-items-center justify-content-center gap-1.5 mb-1"
                   style={{ fontSize: '11px', color: '#64748b' }}
                 >
                   <ShieldCheck size={14} color="#0052cc" className="flex-shrink-0" />
                   <span>Protected by Dual-Token JWT & Action-Level RBAC</span>
-                </div>
+                </div> */}
                 <p className="mb-0" style={{ fontSize: '10.5px', color: '#94a3b8' }}>
                   © {new Date().getFullYear()} Satya Sai Electricals (SSE). All rights reserved.
                 </p>

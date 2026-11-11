@@ -1,6 +1,7 @@
 const Ticket = require('../models/Ticket');
 const Company = require('../models/Company');
 const User = require('../models/User');
+const Role = require('../models/Role');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const ApiResponse = require('../utils/ApiResponse');
@@ -63,39 +64,86 @@ const formatWorkingDuration = (startTime, stopTime) => {
 };
 
 /**
- * @desc Get all tickets with pagination, search, status filter, and data scope
+ * @desc Get all tickets with pagination, search, status filter, date range, company filter, and data scope
  * @route GET /api/tickets
  */
 const getTickets = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page, 10) || 1;
   const limit = parseInt(req.query.limit, 10) || 50;
-  const skip = (page - 1) * limit;
+  const isAll = req.query.all === 'true' || req.query.limit === '0' || parseInt(req.query.limit, 10) === 0;
 
-  const filter = { ...req.dataScopeFilter };
+  // Base conditions shared between ticket query and KPI metrics calculation
+  const baseConditions = [];
 
-  // Status Filter
-  if (req.query.status && req.query.status !== 'ALL') {
-    const s = req.query.status.toUpperCase();
-    if (s === 'PENDING' || s === 'OPEN') {
-      filter.status = { $in: ['Pending', 'Open'] };
-    } else if (s === 'IN_PROGRESS' || s === 'IN PROGRESS') {
-      filter.status = 'In Progress';
-    } else if (s === 'COMPLETED' || s === 'RESOLVED') {
-      filter.status = { $in: ['Completed', 'Resolved'] };
+  // 1. Data scope filter
+  if (req.dataScopeFilter && Object.keys(req.dataScopeFilter).length > 0) {
+    baseConditions.push(req.dataScopeFilter);
+  }
+
+  // 2. Company Filter
+  if (req.query.companyId && req.query.companyId !== 'ALL') {
+    baseConditions.push({ companyId: req.query.companyId });
+  }
+
+  // 2b. Employee / Technician Filter (matches assignedTo, startedBy, or createdBy)
+  const empFilterId = req.query.employeeId || req.query.userId;
+  if (empFilterId && empFilterId !== 'ALL') {
+    baseConditions.push({
+      $or: [
+        { assignedTo: empFilterId },
+        { startedBy: empFilterId },
+        { createdBy: empFilterId },
+      ],
+    });
+  }
+
+  // 3. Date Range Filter (supports startDate & endDate, or single date)
+  let { startDate, endDate, date } = req.query;
+  if (date && !startDate && !endDate) {
+    const dStart = new Date(date);
+    dStart.setHours(0, 0, 0, 0);
+    const dEnd = new Date(date);
+    dEnd.setHours(23, 59, 59, 999);
+    startDate = dStart.toISOString();
+    endDate = dEnd.toISOString();
+  }
+
+  if (startDate || endDate) {
+    const dateQuery = {};
+    if (startDate) {
+      dateQuery.$gte = new Date(startDate);
+    }
+    if (endDate) {
+      dateQuery.$lte = new Date(endDate);
+    }
+    baseConditions.push({
+      $or: [
+        { createdAt: dateQuery },
+        { startTime: dateQuery },
+      ],
+    });
+  }
+
+  // 4. Ticket Type Filter
+  if (req.query.ticketType && req.query.ticketType !== 'ALL') {
+    if (req.query.ticketType === 'Rewinding Ticket') {
+      baseConditions.push({ ticketType: { $in: ['Rewinding Ticket', 'Rewinding'] } });
+    } else if (req.query.ticketType === 'Out Door Ticket') {
+      baseConditions.push({ ticketType: { $in: ['Out Door Ticket', 'Outdoor'] } });
+    } else if (req.query.ticketType === 'AMC Ticket') {
+      baseConditions.push({ ticketType: { $in: ['AMC Ticket', 'AMC'] } });
+    } else if (req.query.ticketType === 'Panel Board Ticket') {
+      baseConditions.push({ ticketType: { $in: ['Panel Board Ticket', 'Panel Board'] } });
     } else {
-      filter.status = req.query.status;
+      baseConditions.push({ ticketType: req.query.ticketType });
     }
   }
 
-  // Ticket Type Filter
-  if (req.query.ticketType && req.query.ticketType !== 'ALL') {
-    filter.ticketType = req.query.ticketType;
-  }
+  // 5. Search Filter
+  if (req.query.search && req.query.search.trim()) {
+    const sanitizedSearch = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const searchRegex = { $regex: sanitizedSearch, $options: 'i' };
 
-  // Search Filter
-  if (req.query.search) {
-    const searchRegex = { $regex: req.query.search, $options: 'i' };
-    
     // Find matching company IDs first for populated search
     const matchingCompanies = await Company.find({
       company: searchRegex,
@@ -108,22 +156,69 @@ const getTickets = asyncHandler(async (req, res) => {
     }).select('_id');
     const matchingUserIds = matchingUsers.map((u) => u._id);
 
-    filter.$or = [
-      { ticketNo: searchRegex },
-      { subject: searchRegex },
-      { contactPerson: searchRegex },
-      { phoneNumber: searchRegex },
-      { millName: searchRegex },
-      { description: searchRegex },
-      { createdByName: searchRegex },
-      { createdBy: { $in: matchingUserIds } },
-      { assignedTo: { $in: matchingUserIds } },
-      { companyId: { $in: matchingCompanyIds } },
-    ];
+    baseConditions.push({
+      $or: [
+        { ticketNo: searchRegex },
+        { subject: searchRegex },
+        { contactPerson: searchRegex },
+        { phoneNumber: searchRegex },
+        { millName: searchRegex },
+        { description: searchRegex },
+        { createdByName: searchRegex },
+        { createdBy: { $in: matchingUserIds } },
+        { assignedTo: { $in: matchingUserIds } },
+        { companyId: { $in: matchingCompanyIds } },
+      ],
+    });
   }
 
-  const total = await Ticket.countDocuments(filter);
-  const tickets = await Ticket.find(filter)
+  // Calculate dynamic KPI metrics for the base conditions (date, company, type, search)
+  const baseFilter = baseConditions.length > 0 ? { $and: baseConditions } : {};
+  const inProgressQuery = {
+    $and: [
+      ...(baseConditions.length > 0 ? baseConditions : [{}]),
+      { status: { $in: ['In Progress', 'IN_PROGRESS'] } },
+    ],
+  };
+  const completedQuery = {
+    $and: [
+      ...(baseConditions.length > 0 ? baseConditions : [{}]),
+      { status: { $in: ['Completed', 'Resolved', 'RESOLVED'] } },
+    ],
+  };
+  const pendingQuery = {
+    $and: [
+      ...(baseConditions.length > 0 ? baseConditions : [{}]),
+      { status: { $in: ['Pending', 'Open', 'OPEN'] } },
+    ],
+  };
+
+  const [totalCount, inProgressCount, completedCount, pendingCount] = await Promise.all([
+    Ticket.countDocuments(baseFilter),
+    Ticket.countDocuments(inProgressQuery),
+    Ticket.countDocuments(completedQuery),
+    Ticket.countDocuments(pendingQuery),
+  ]);
+
+  // Query conditions for the tickets list (including status filter if provided)
+  const queryConditions = [...baseConditions];
+  if (req.query.status && req.query.status !== 'ALL') {
+    const s = req.query.status.toUpperCase();
+    if (s === 'PENDING' || s === 'OPEN') {
+      queryConditions.push({ status: { $in: ['Pending', 'Open'] } });
+    } else if (s === 'IN_PROGRESS' || s === 'IN PROGRESS') {
+      queryConditions.push({ status: 'In Progress' });
+    } else if (s === 'COMPLETED' || s === 'RESOLVED') {
+      queryConditions.push({ status: { $in: ['Completed', 'Resolved'] } });
+    } else {
+      queryConditions.push({ status: req.query.status });
+    }
+  }
+
+  const finalFilter = queryConditions.length > 0 ? { $and: queryConditions } : {};
+  const total = await Ticket.countDocuments(finalFilter);
+
+  let ticketsQuery = Ticket.find(finalFilter)
     .populate('createdBy', 'name email employeeId avatar')
     .populate('assignedTo', 'name email employeeId avatar')
     .populate('startedBy', 'name email employeeId')
@@ -131,16 +226,32 @@ const getTickets = asyncHandler(async (req, res) => {
     .populate('companyId', 'company profileCode contactPerson contactNumber city state area addressLine1')
     .populate('departmentId', 'name code')
     .populate('branchId', 'name code')
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
+    .sort({ createdAt: -1 });
+
+  if (!isAll) {
+    const skip = (page - 1) * limit;
+    ticketsQuery = ticketsQuery.skip(skip).limit(limit);
+  }
+
+  const tickets = await ticketsQuery;
 
   res.status(200).json(
     new ApiResponse(
       200,
       {
         tickets,
-        pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+        pagination: {
+          total,
+          page: isAll ? 1 : page,
+          limit: isAll ? total : limit,
+          totalPages: isAll ? 1 : Math.ceil(total / limit) || 1,
+        },
+        metrics: {
+          total: totalCount,
+          inProgress: inProgressCount,
+          completed: completedCount,
+          pending: pendingCount,
+        },
       },
       'Tickets retrieved successfully'
     )
@@ -546,6 +657,19 @@ const getCompaniesForTicket = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, { companies }, 'Companies fetched for ticket booking'));
 });
 
+/**
+ * @desc Dedicated endpoint: fetch employees/technicians for ticket filtering
+ * @route GET /api/tickets/employees
+ */
+const getEmployeesForTicket = asyncHandler(async (req, res) => {
+  const employees = await User.find({ isActive: true })
+    .select('_id name email employeeId avatar roleId departmentId')
+    .populate('roleId', 'name')
+    .sort({ name: 1 });
+
+  res.status(200).json(new ApiResponse(200, { employees }, 'Employees fetched for ticket filtering'));
+});
+
 module.exports = {
   getTickets,
   getTicketById,
@@ -556,4 +680,5 @@ module.exports = {
   uploadTicketImage,
   deleteTicket,
   getCompaniesForTicket,
+  getEmployeesForTicket,
 };

@@ -23,6 +23,9 @@ router.use(authenticate);
 // Fetch companies for ticket booking — uses 'tickets' permission, not 'companies'
 router.get('/companies', authorize('tickets', 'fetch_companies'), ticketController.getCompaniesForTicket);
 
+// Fetch employees/technicians for ticket filtering
+router.get('/employees', authorize('tickets', 'view'), ticketController.getEmployeesForTicket);
+
 // Image Upload Endpoint (JPG, JPEG, PNG, WEBP)
 router.post(
   '/upload',

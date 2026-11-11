@@ -675,3 +675,317 @@ export const exportPeriodicReportExcel = ({
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Periodic Report');
   XLSX.writeFile(workbook, `Company_Periodic_Report_${groupBy}.xlsx`);
 };
+
+// ============================================================================
+// SERVICE DESK & FIELD TICKETS EXPORT SUITE (PDF, EXCEL, CSV)
+// ============================================================================
+
+const formatTicketExportDate = (dateVal) => {
+  if (!dateVal) return '—';
+  const d = new Date(dateVal);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
+
+const formatTicketExportDuration = (ticket) => {
+  if (!ticket) return '—';
+  if (ticket.workingDuration?.formatted) return ticket.workingDuration.formatted;
+
+  let totalSecs = ticket.totalWorkingSeconds || 0;
+  if (!totalSecs && ticket.workingDuration?.durationMs) {
+    totalSecs = Math.floor(ticket.workingDuration.durationMs / 1000);
+  }
+  if (!totalSecs && ticket.startTime && ticket.stopTime) {
+    totalSecs = Math.max(0, Math.floor((new Date(ticket.stopTime) - new Date(ticket.startTime)) / 1000));
+  }
+
+  if (totalSecs > 0) {
+    const h = Math.floor(totalSecs / 3600);
+    const m = Math.floor((totalSecs % 3600) / 60);
+    const s = totalSecs % 60;
+    if (h > 0) return `${h}h ${m}m ${s}s`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
+
+  const isRunning = ticket.status === 'In Progress' || ticket.status === 'IN_PROGRESS';
+  if (isRunning) return 'In Progress (Active)';
+
+  const startTime = ticket.startTime || ticket.startedAt;
+  if (!startTime) return 'Not Started';
+
+  return '0s';
+};
+
+const getTicketMachineParameters = (ticket) => {
+  const parts = [];
+  if (ticket.hp) parts.push(`${ticket.hp} HP`);
+  if (ticket.rpm) parts.push(`${ticket.rpm} RPM`);
+  if (ticket.millName) parts.push(`Mill: ${ticket.millName}`);
+  return parts.length > 0 ? parts.join(' • ') : '—';
+};
+
+/**
+ * Export Service Desk & Field Tickets to a styled corporate PDF
+ */
+export const exportTicketsPDF = ({
+  title = 'SSE ERP - Service Desk & Field Tickets Report',
+  dateRange = 'All Dates',
+  companyName = 'All Companies',
+  tickets = [],
+  filtersApplied = {},
+  metrics = null,
+}) => {
+  const doc = new jsPDF('landscape', 'pt', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  // Header Background Banner
+  doc.setFillColor(7, 26, 51); // Deep Navy #071A33
+  doc.rect(0, 0, pageWidth, 68, 'F');
+
+  // Brand Name & Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(255, 255, 255);
+  doc.text('SSE ERP — Service Desk & Field Tickets', 40, 30);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(197, 206, 216); // Metallic Silver
+  doc.text('Enterprise Field Service Tracking, GPS Diagnostics & Time Audit', 40, 48);
+
+  // Metadata Box
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105); // Slate
+  const generatedAt = new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  });
+  doc.text(`Generated: ${generatedAt} (Local Time)`, 40, 84);
+  doc.text(`Period / Range: ${dateRange}`, 40, 97);
+  doc.text(`Company Filter: ${companyName}`, 40, 110);
+
+  const filterText = Object.entries(filtersApplied)
+    .filter(([_, v]) => Boolean(v) && v !== 'ALL')
+    .map(([k, v]) => `${k}: ${v}`)
+    .join('  |  ');
+  if (filterText) {
+    doc.text(`Active Filters: ${filterText}`, 350, 84);
+  }
+
+  // Summary Metrics Banner
+  const total = metrics?.total ?? tickets.length;
+  const inProgress =
+    metrics?.inProgress ??
+    tickets.filter((t) => t.status === 'In Progress' || t.status === 'IN_PROGRESS').length;
+  const completed =
+    metrics?.completed ??
+    tickets.filter((t) => t.status === 'Completed' || t.status === 'Resolved' || t.status === 'RESOLVED').length;
+  const pending =
+    metrics?.pending ??
+    tickets.filter((t) => t.status === 'Pending' || t.status === 'Open' || t.status === 'OPEN').length;
+
+  doc.setFillColor(241, 245, 249); // Slate light
+  doc.roundedRect(40, 120, pageWidth - 80, 24, 4, 4, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Summary Statistics -> Total Tickets: ${total}    |    In Progress (Active): ${inProgress}    |    Completed / Resolved: ${completed}    |    Pending / Queued: ${pending}`,
+    50,
+    135
+  );
+
+  // Table Columns (All 16 specified fields formatted for clean print)
+  const tableHeaders = [
+    'S.No',
+    'Ticket ID',
+    'Category',
+    'Company',
+    'Client / Contact',
+    'Phone',
+    'Unit',
+    'Parameters',
+    'Subject & Details',
+    'Technician',
+    'Created Date',
+    'Started',
+    'Stopped',
+    'Duration',
+    'Status',
+  ];
+
+  const tableRows = tickets.map((t, index) => [
+    index + 1,
+    t.ticketNo || '—',
+    t.ticketType || 'Normal',
+    t.companyId?.company || t.companyName || '—',
+    t.contactPerson || t.companyId?.contactPerson || '—',
+    t.phoneNumber || t.companyId?.contactNumber || '—',
+    t.unit || 'Plant',
+    getTicketMachineParameters(t),
+    `${t.subject || '—'}${t.description ? `\n${t.description.slice(0, 45)}...` : ''}`,
+    t.assignedTo?.name || t.startedByName || (t.createdBy?.name ? `By: ${t.createdBy.name}` : '—'),
+    formatTicketExportDate(t.createdAt),
+    t.startTime ? new Date(t.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
+    t.stopTime ? new Date(t.stopTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
+    formatTicketExportDuration(t),
+    t.status || 'Pending',
+  ]);
+
+  autoTable(doc, {
+    head: [tableHeaders],
+    body: tableRows,
+    startY: 154,
+    theme: 'grid',
+    styles: {
+      fontSize: 7,
+      cellPadding: 3.5,
+      textColor: [30, 41, 59],
+      lineColor: [226, 232, 240],
+      lineWidth: 0.5,
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: [2, 132, 199], // Brand Primary Blue #0284C7
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    didDrawPage: () => {
+      const pageStr = `Page ${doc.internal.getNumberOfPages()}`;
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(pageStr, pageWidth - 60, doc.internal.pageSize.getHeight() - 15);
+      doc.text('SSE ERP System — Confidential Enterprise Report', 40, doc.internal.pageSize.getHeight() - 15);
+    },
+  });
+
+  const sanitizedDate = dateRange.replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`SSE_ERP_Service_Tickets_${sanitizedDate}.pdf`);
+};
+
+/**
+ * Export Service Desk & Field Tickets to Excel (.xlsx)
+ */
+export const exportTicketsXLSX = ({
+  title = 'SSE_ERP_Service_Tickets',
+  dateRange = 'All Dates',
+  companyName = 'All Companies',
+  tickets = [],
+}) => {
+  const formattedData = tickets.map((t, index) => ({
+    'S.No': index + 1,
+    'Ticket ID': t.ticketNo || '',
+    'Ticket Category / Type': t.ticketType || '',
+    'Company Name': t.companyId?.company || t.companyName || '',
+    'Client Name': t.companyId?.contactPerson || t.contactPerson || '',
+    'Site Contact': t.contactPerson || '',
+    'Contact Number': t.phoneNumber || t.companyId?.contactNumber || '',
+    'Unit / Machine': t.unit || 'Plant',
+    'Machine Parameters': getTicketMachineParameters(t),
+    'Fault Subject': t.subject || '',
+    'Description': t.description || '',
+    'Assigned Technician': t.assignedTo?.name || t.startedByName || (t.createdBy?.name ? `Logged by: ${t.createdBy.name}` : ''),
+    'Ticket Created Date': formatTicketExportDate(t.createdAt),
+    'Started Time': t.startTime ? formatTicketExportDate(t.startTime) : '',
+    'Stopped Time': t.stopTime ? formatTicketExportDate(t.stopTime) : '',
+    'Total Working Duration': formatTicketExportDuration(t),
+    'Ticket Status': t.status || '',
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(formattedData);
+
+  // Auto-fit column widths
+  const colWidths = Object.keys(formattedData[0] || {}).map((key) => {
+    const maxLen = Math.max(
+      key.length,
+      ...formattedData.map((row) => (row[key] ? String(row[key]).length : 0))
+    );
+    return { wch: Math.min(Math.max(maxLen + 2, 12), 40) };
+  });
+  worksheet['!cols'] = colWidths;
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Service Tickets');
+  const sanitizedDate = dateRange.replace(/[^a-zA-Z0-9_-]/g, '_');
+  XLSX.writeFile(workbook, `${title}_${sanitizedDate}.xlsx`);
+};
+
+/**
+ * Export Service Desk & Field Tickets to CSV
+ */
+export const exportTicketsCSV = ({
+  title = 'SSE_ERP_Service_Tickets',
+  dateRange = 'All Dates',
+  companyName = 'All Companies',
+  tickets = [],
+}) => {
+  const headers = [
+    'S.No',
+    'Ticket ID',
+    'Ticket Category / Type',
+    'Company Name',
+    'Client Name',
+    'Site Contact',
+    'Contact Number',
+    'Unit / Machine',
+    'Machine Parameters',
+    'Fault Subject',
+    'Description',
+    'Assigned Technician',
+    'Ticket Created Date',
+    'Started Time',
+    'Stopped Time',
+    'Total Working Duration',
+    'Ticket Status',
+  ];
+
+  const escapeCSV = (val) => {
+    if (val === null || val === undefined) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  const rows = tickets.map((t, index) => [
+    escapeCSV(index + 1),
+    escapeCSV(t.ticketNo || ''),
+    escapeCSV(t.ticketType || ''),
+    escapeCSV(t.companyId?.company || t.companyName || ''),
+    escapeCSV(t.companyId?.contactPerson || t.contactPerson || ''),
+    escapeCSV(t.contactPerson || ''),
+    escapeCSV(t.phoneNumber || t.companyId?.contactNumber || ''),
+    escapeCSV(t.unit || 'Plant'),
+    escapeCSV(getTicketMachineParameters(t)),
+    escapeCSV(t.subject || ''),
+    escapeCSV(t.description || ''),
+    escapeCSV(t.assignedTo?.name || t.startedByName || (t.createdBy?.name ? `Logged by: ${t.createdBy.name}` : '')),
+    escapeCSV(formatTicketExportDate(t.createdAt)),
+    escapeCSV(t.startTime ? formatTicketExportDate(t.startTime) : ''),
+    escapeCSV(t.stopTime ? formatTicketExportDate(t.stopTime) : ''),
+    escapeCSV(formatTicketExportDuration(t)),
+    escapeCSV(t.status || ''),
+  ]);
+
+  const csvContent = [headers.map(escapeCSV).join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const sanitizedDate = dateRange.replace(/[^a-zA-Z0-9_-]/g, '_');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `${title}_${sanitizedDate}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
