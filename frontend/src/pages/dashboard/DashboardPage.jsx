@@ -8,6 +8,7 @@ import {
   Calendar as CalendarIcon,
   ArrowUpRight,
   User,
+  Briefcase,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import {
@@ -422,6 +423,18 @@ const DashboardPage = () => {
               Operational Quick Actions
             </h6>
             <div className="d-flex flex-column gap-2">
+              {user?.roleId?.key === 'super_admin' && (
+                <Link
+                  to="/billing"
+                  className="erp-btn erp-btn-primary justify-content-between"
+                >
+                  <span className="d-flex align-items-center gap-2">
+                    <Briefcase size={16} />
+                    Billing &amp; Commercial Management
+                  </span>
+                  <ArrowUpRight size={15} />
+                </Link>
+              )}
               <Link to="/expenses" className="erp-btn erp-btn-secondary justify-content-between">
                 <span>Submit Reimbursement</span>
                 <ArrowUpRight size={15} />

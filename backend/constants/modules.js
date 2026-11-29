@@ -128,6 +128,19 @@ const DEFAULT_MODULES = [
       { name: 'Export Audit Logs', key: 'export', requiresScope: true }
     ]
   },
+  {
+    name: 'Billing & Commercial Management',
+    key: 'billing',
+    description: 'Product Catalogue, Excel Price Import, Quotations, Invoices & Payments (Super Admin)',
+    availableActions: [
+      { name: 'Access Billing Suite', key: 'view', requiresScope: false },
+      { name: 'Create Billing Records', key: 'create', requiresScope: false },
+      { name: 'Edit Billing Records', key: 'edit', requiresScope: false },
+      { name: 'Delete Billing Records', key: 'delete', requiresScope: false },
+      { name: 'Import Excel Price Lists', key: 'import', requiresScope: false },
+      { name: 'Export Billing Documents', key: 'export', requiresScope: false }
+    ]
+  },
 ];
 
 const MODULE_OWNERSHIP_MAP = {

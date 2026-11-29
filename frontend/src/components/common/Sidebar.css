@@ -282,3 +282,17 @@
 .sse-logout-btn:active {
   transform: scale(0.98);
 }
+
+/* Mobile Responsive Drawer Support */
+@media (max-width: 991.98px) {
+  .erp-sidebar-aside {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 1050 !important;
+    width: 280px !important;
+    min-width: 280px !important;
+    max-width: 280px !important;
+  }
+}

@@ -74,7 +74,34 @@ const Navbar = ({
     >
       {/* ── Left: Sidebar Trigger & Breadcrumb Page Title ── */}
       <div className="d-flex align-items-center gap-2 gap-md-3 overflow-hidden">
-        
+        {/* Mobile Hamburger Trigger */}
+        <button
+          type="button"
+          className="btn btn-sm d-lg-none d-inline-flex align-items-center justify-content-center rounded-2 border-0 shadow-xs flex-shrink-0"
+          onClick={onToggleMobileSidebar}
+          aria-label="Toggle navigation menu"
+          title="Open Menu"
+          style={{
+            backgroundColor: 'var(--erp-surface-subtle, #f1f5f9)',
+            color: 'var(--erp-text-main, #0f172a)',
+            width: '38px',
+            height: '38px',
+            minWidth: '38px',
+            padding: 0,
+            cursor: 'pointer',
+            transition: 'var(--erp-transition-fast)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = 'var(--erp-primary-light, #f0f9ff)';
+            e.currentTarget.style.color = 'var(--erp-primary, #0284c7)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'var(--erp-surface-subtle, #f1f5f9)';
+            e.currentTarget.style.color = 'var(--erp-text-main, #0f172a)';
+          }}
+        >
+          <Menu size={22} strokeWidth={2.2} />
+        </button>
 
         <div className="text-truncate">
           <div className="d-flex align-items-center gap-2">

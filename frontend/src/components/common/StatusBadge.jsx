@@ -16,6 +16,7 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'present':
     case 'approved':
     case 'paid':
+    case 'accepted':
     case 'resolved':
     case 'completed':
     case 'on-time':
@@ -31,6 +32,8 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'late':
     case 'half-day':
     case 'draft':
+    case 'partially paid':
+    case 'unpaid':
       variant = 'warning';
       break;
 
@@ -42,6 +45,8 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'failed':
     case 'missing-punch-out':
     case 'overdue':
+    case 'cancelled':
+    case 'expired':
       variant = 'danger';
       break;
 
@@ -50,6 +55,8 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'low':
     case 'normal ticket':
     case 'info':
+    case 'sent':
+    case 'issued':
     case 'out door ticket':
     case 'outdoor':
       variant = 'info';
@@ -60,6 +67,7 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'amc':
     case 'amc ticket':
     case 'round silo':
+    case 'converted to invoice':
       variant = 'purple';
       break;
 

@@ -33,6 +33,17 @@ import LeaveSubmitPage from '../pages/leaves/LeaveSubmitPage';
 import CalendarMainPage from '../pages/calendar/CalendarMainPage';
 import TicketDashboard from '../pages/tickets/TicketDashboard';
 import SalaryDashboard from '../pages/salary/SalaryDashboard';
+import BillingDashboardPage from '../pages/billing/BillingDashboardPage';
+import BillingProductsPage from '../pages/billing/BillingProductsPage';
+// Hidden for now: Excel Import Center & Price Lists
+// import BillingExcelImportPage from '../pages/billing/BillingExcelImportPage';
+// import BillingPriceListsPage from '../pages/billing/BillingPriceListsPage';
+import BillingCustomersPage from '../pages/billing/BillingCustomersPage';
+import BillingQuotationsPage from '../pages/billing/BillingQuotationsPage';
+import BillingInvoicesPage from '../pages/billing/BillingInvoicesPage';
+import BillingPaymentsPage from '../pages/billing/BillingPaymentsPage';
+import BillingReportsPage from '../pages/billing/BillingReportsPage';
+import BillingSettingsPage from '../pages/billing/BillingSettingsPage';
 
 const AppRoutes = () => {
   const { loading: authLoading, isAuthenticated } = useAuth();
@@ -144,6 +155,22 @@ const AppRoutes = () => {
 
           <Route element={<ProtectedRoute module="audit-logs" action="view" />}>
             <Route path="/audit-logs" element={<AuditLogPage />} />
+          </Route>
+
+          {/* Super Admin Only: Billing & Commercial Management */}
+          <Route element={<ProtectedRoute superAdminOnly={true} />}>
+            <Route path="/billing" element={<BillingDashboardPage />} />
+            <Route path="/billing/products" element={<BillingProductsPage />} />
+            {/* Hidden for now: Excel Import Center & Price Lists
+            <Route path="/billing/excel-import" element={<BillingExcelImportPage />} />
+            <Route path="/billing/price-lists" element={<BillingPriceListsPage />} />
+            */}
+            <Route path="/billing/customers" element={<BillingCustomersPage />} />
+            <Route path="/billing/quotations" element={<BillingQuotationsPage />} />
+            <Route path="/billing/invoices" element={<BillingInvoicesPage />} />
+            <Route path="/billing/payments" element={<BillingPaymentsPage />} />
+            <Route path="/billing/reports" element={<BillingReportsPage />} />
+            <Route path="/billing/settings" element={<BillingSettingsPage />} />
           </Route>
         </Route>
       </Route>

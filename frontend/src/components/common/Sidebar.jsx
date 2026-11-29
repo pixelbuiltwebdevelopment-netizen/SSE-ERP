@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink, Link, useNavigate } from 'react-router-dom';
+import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
   LayoutGrid,
@@ -19,6 +19,17 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Briefcase,
+  Package,
+  FileSpreadsheet,
+  Tags,
+  UserCheck,
+  FileText,
+  FileCheck2,
+  CreditCard,
+  BarChart3,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { usePermission } from '../../hooks/usePermission';
@@ -71,12 +82,30 @@ const NAVIGATION_GROUPS = [
   },
 ];
 
+const BILLING_SUBMENUS = [
+  { title: 'Overview', path: '/billing', icon: LayoutGrid, end: true },
+  { title: 'Products', path: '/billing/products', icon: Package },
+  // Hidden for now: Excel Import Center & Price Lists
+  // { title: 'Excel Import Center', path: '/billing/excel-import', icon: FileSpreadsheet },
+  // { title: 'Price Lists', path: '/billing/price-lists', icon: Tags },
+  { title: 'Customers', path: '/billing/customers', icon: UserCheck },
+  { title: 'Quotations', path: '/billing/quotations', icon: FileText },
+  { title: 'Invoices', path: '/billing/invoices', icon: FileCheck2 },
+  { title: 'Payments', path: '/billing/payments', icon: CreditCard },
+  { title: 'Reports', path: '/billing/reports', icon: BarChart3 },
+  { title: 'Company & Document Settings', path: '/billing/settings', icon: SlidersHorizontal },
+];
+
 const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMobile }) => {
   const { can } = usePermission();
   const { isSuperAdmin, user } = useAuth();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
 
+  const isStrictSuperAdmin = Boolean(user?.roleId?.key === 'super_admin');
+  const isBillingRoute = location.pathname.startsWith('/billing');
+  const [billingOpen, setBillingOpen] = useState(isBillingRoute);
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
 
   const handleLogout = () => {
@@ -141,10 +170,20 @@ const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMob
         {isMobile && (
           <button
             type="button"
-            className="btn btn-sm text-white p-1 d-flex align-items-center justify-content-center rounded-2 border-0"
+            className="btn btn-sm text-white d-flex align-items-center justify-content-center rounded-2 border-0"
             onClick={onClose}
             aria-label="Close Sidebar"
-            style={{ backgroundColor: 'rgba(255, 255, 255, 0.1)', zIndex: 3 }}
+            title="Close Sidebar Menu"
+            style={{
+              backgroundColor: 'rgba(255, 255, 255, 0.12)',
+              width: '32px',
+              height: '32px',
+              minWidth: '32px',
+              padding: 0,
+              zIndex: 3,
+              cursor: 'pointer',
+              transition: 'background-color 0.15s ease',
+            }}
           >
             <X size={18} />
           </button>
@@ -274,6 +313,120 @@ const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMob
             </div>
           );
         })}
+
+        {/* Super Admin Exclusive: Billing & Commercial Management */}
+        {isStrictSuperAdmin && (
+          <div className="mb-2">
+            {showExpandedText ? (
+              <div className="sse-sidebar-section-header">
+                <div className="sse-sidebar-section-icon">
+                  <Briefcase size={14} strokeWidth={2.2} />
+                </div>
+                <span className="sse-sidebar-section-title">COMMERCIAL</span>
+                <div className="sse-sidebar-section-line" />
+              </div>
+            ) : (
+              <div
+                className="my-3 mx-auto"
+                style={{
+                  width: '28px',
+                  height: '1px',
+                  backgroundColor: 'rgba(0, 194, 255, 0.25)',
+                }}
+              />
+            )}
+
+            <ul className="list-unstyled mb-0 d-flex flex-column gap-1">
+              <li
+                className="sse-sidebar-nav-item position-relative"
+                onMouseEnter={() => !showExpandedText && setHoveredTooltip('Billing & Commercial Management')}
+                onMouseLeave={() => !showExpandedText && setHoveredTooltip(null)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showExpandedText) {
+                      navigate('/billing');
+                      if (onClose) onClose();
+                    } else {
+                      setBillingOpen((prev) => !prev);
+                    }
+                  }}
+                  className={`sse-sidebar-nav-link w-100 border-0 bg-transparent text-start ${
+                    !showExpandedText ? 'justify-content-center px-0' : ''
+                  } ${isBillingRoute ? 'active' : ''}`}
+                >
+                  <div className="sse-nav-icon">
+                    <Briefcase size={18} strokeWidth={2.1} />
+                  </div>
+                  {showExpandedText && (
+                    <>
+                      <span className="sse-nav-text">Billing & Commercial</span>
+                      {billingOpen ? (
+                        <ChevronDown size={14} strokeWidth={2.4} className="sse-nav-chevron" />
+                      ) : (
+                        <ChevronRight size={14} strokeWidth={2.4} className="sse-nav-chevron" />
+                      )}
+                    </>
+                  )}
+                </button>
+
+                {!showExpandedText && hoveredTooltip === 'Billing & Commercial Management' && (
+                  <div
+                    className="position-absolute shadow-lg px-2.5 py-1.5 rounded-2 text-white text-nowrap fw-semibold"
+                    style={{
+                      left: 'calc(100% + 14px)',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      backgroundColor: '#07152b',
+                      border: '1px solid #00c2ff',
+                      fontSize: '0.78rem',
+                      zIndex: 9999,
+                      pointerEvents: 'none',
+                      boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
+                    }}
+                  >
+                    Billing & Commercial Management
+                  </div>
+                )}
+
+                {showExpandedText && billingOpen && (
+                  <ul
+                    className="list-unstyled mt-1 ms-3 ps-2 d-flex flex-column gap-1"
+                    style={{ borderLeft: '1px solid rgba(0, 194, 255, 0.25)' }}
+                  >
+                    {BILLING_SUBMENUS.map((sub) => {
+                      const SubIcon = sub.icon;
+                      return (
+                        <li key={sub.path}>
+                          <NavLink
+                            to={sub.path}
+                            end={Boolean(sub.end)}
+                            onClick={onClose}
+                            className={({ isActive }) =>
+                              `d-flex align-items-center gap-2 px-2.5 py-1.5 rounded-2 text-decoration-none ${
+                                isActive ? 'text-white fw-semibold' : 'text-slate-300'
+                              }`
+                            }
+                            style={({ isActive }) => ({
+                              fontSize: '12.5px',
+                              color: isActive ? '#ffffff' : '#94a3b8',
+                              backgroundColor: isActive ? 'rgba(0, 194, 255, 0.18)' : 'transparent',
+                              borderLeft: isActive ? '2px solid #00e5ff' : '2px solid transparent',
+                            })}
+                          >
+                            <SubIcon size={14} />
+                            <span className="text-truncate">{sub.title}</span>
+                          </NavLink>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* ──────────────────────────────────────────────────────────

@@ -23,6 +23,19 @@ require('./models/Shift');
 require('./models/AttendancePolicy');
 require('./models/Attendance');
 require('./models/OvertimeRequest');
+require('./models/BillingCounter');
+require('./models/ProductCategory');
+require('./models/ProductBrand');
+require('./models/PriceList');
+require('./models/BillingProduct');
+require('./models/PriceListItem');
+require('./models/ProductPriceHistory');
+require('./models/ExcelImportHistory');
+require('./models/BillingCustomer');
+require('./models/Quotation');
+require('./models/Invoice');
+require('./models/BillingPayment');
+require('./models/CompanyDocumentSettings');
 
 // Route Imports
 const authRoutes = require('./routes/authRoutes');
@@ -37,6 +50,7 @@ const expenseRoutes = require('./routes/expenseRoutes');
 const leaveRoutes = require('./routes/leaveRoutes');
 const calendarRoutes = require('./routes/calendarRoutes');
 const salaryRoutes = require('./routes/salaryRoutes');
+const billingRoutes = require('./routes/billingRoutes');
 
 const app = express();
 
@@ -98,6 +112,7 @@ app.use('/api/expenses', expenseRoutes);
 app.use('/api/leaves', leaveRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/salary', salaryRoutes);
+app.use('/api/billing', billingRoutes);
 
 // Global Error Handler
 app.use(errorHandler);

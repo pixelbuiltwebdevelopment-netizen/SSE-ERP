@@ -48,6 +48,17 @@ const AdminLayout = () => {
     if (pathname.includes('/expenses')) return 'Expenses & Advance Ledger';
     if (pathname.includes('/salary')) return 'Payroll & Compensation';
     if (pathname.includes('/calendar')) return 'Corporate Calendar & Timetable';
+    if (pathname.includes('/billing/products')) return 'Billing — Product Catalogue';
+    // Hidden for now:
+    // if (pathname.includes('/billing/excel-import')) return 'Billing — Excel Import Center';
+    // if (pathname.includes('/billing/price-lists')) return 'Billing — Price List Management';
+    if (pathname.includes('/billing/customers')) return 'Billing — Customer Directory';
+    if (pathname.includes('/billing/quotations')) return 'Billing — Quotation Management';
+    if (pathname.includes('/billing/invoices')) return 'Billing — Invoice Management';
+    if (pathname.includes('/billing/payments')) return 'Billing — Payments & Receipts';
+    if (pathname.includes('/billing/reports')) return 'Billing — Commercial Reports';
+    if (pathname.includes('/billing/settings')) return 'Billing — Company Letterhead & Settings';
+    if (pathname.includes('/billing')) return 'Billing & Commercial Management';
     if (pathname.includes('/audit-logs')) return 'Security Audit & Compliance';
     if (pathname.includes('/settings')) return 'Enterprise Settings';
     return 'ERP Enterprise Suite';
@@ -77,6 +88,7 @@ const AdminLayout = () => {
 
       {/* Synchronized Sidebar Aside Wrapper */}
       <aside
+        className="erp-sidebar-aside"
         style={{
           position: isMobile ? 'fixed' : 'relative',
           top: 0,
