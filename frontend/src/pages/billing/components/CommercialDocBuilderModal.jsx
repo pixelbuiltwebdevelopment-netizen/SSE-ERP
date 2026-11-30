@@ -1,20 +1,34 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, Trash2, Search, UserPlus, FileText } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Plus, Trash2, Search, UserPlus, FileText, ChevronDown, X, SlidersHorizontal } from 'lucide-react';
 import Modal from '../../../components/common/Modal';
 import { billingApi } from '../../../api/billingApi';
-import { formatINR } from './BillingNavTabs';
+import { formatINR, sanitizeNumericInput } from './BillingNavTabs';
 import CustomerFormModal from './CustomerFormModal';
 
 const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 
+const DEFAULT_PROFORMA_COLUMNS = {
+  brandCat: true,
+  hsn: true,
+  qty: true,
+  unit: true,
+  rate: true,
+  disc: false,
+  gst: true,
+  lineTotal: true,
+};
+
 const CommercialDocBuilderModal = ({
   show,
   onClose,
-  mode = 'QUOTATION', // 'QUOTATION' | 'INVOICE'
+  mode = 'QUOTATION', // 'QUOTATION' | 'PROFORMA' | 'INVOICE'
   initialDoc = null,
   onSaved,
 }) => {
   const isInvoice = mode === 'INVOICE';
+  const isProforma = mode === 'PROFORMA';
+  const targetPartyType = isProforma ? 'Buyer' : 'Customer';
+  const docLabel = isInvoice ? 'Invoice' : isProforma ? 'Proforma Invoice' : 'Quotation';
   const [customers, setCustomers] = useState([]);
   const [priceLists, setPriceLists] = useState([]);
   const [products, setProducts] = useState([]);
@@ -26,6 +40,17 @@ const CommercialDocBuilderModal = ({
   const [secondaryDate, setSecondaryDate] = useState(
     new Date(Date.now() + (isInvoice ? 30 : 15) * 86400000).toISOString().split('T')[0]
   );
+  // Proforma / Buyer Order & Dispatch details
+  const [buyerPoNumber, setBuyerPoNumber] = useState('');
+  const [buyerPoDate, setBuyerPoDate] = useState('');
+  const [paymentTerms, setPaymentTerms] = useState('100% Advance / Against PI');
+  const [deliveryTerms, setDeliveryTerms] = useState('Ex-Works');
+  const [dispatchMode, setDispatchMode] = useState('');
+  const [showConsignee, setShowConsignee] = useState(false);
+  const [consigneeName, setConsigneeName] = useState('');
+  const [consigneeAddress, setConsigneeAddress] = useState('');
+  const [consigneeGstin, setConsigneeGstin] = useState('');
+
   const [priceListId, setPriceListId] = useState('');
   const [pricingMode, setPricingMode] = useState('TAX_EXCLUSIVE');
   const [items, setItems] = useState([]);
@@ -43,33 +68,80 @@ const CommercialDocBuilderModal = ({
   const [amendmentReason, setAmendmentReason] = useState('');
 
   const [productSearch, setProductSearch] = useState('');
+  const [partySearch, setPartySearch] = useState('');
+  const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
+  const partyPickerRef = useRef(null);
+  const [enableItemDiscount, setEnableItemDiscount] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState(DEFAULT_PROFORMA_COLUMNS);
   const [showInlineCustomer, setShowInlineCustomer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const handleOutside = (e) => {
+      if (partyPickerRef.current && !partyPickerRef.current.contains(e.target)) {
+        setPartyDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  useEffect(() => {
     if (!show) return;
     setError('');
+    setPartySearch('');
+    setPartyDropdownOpen(false);
     const load = async () => {
       try {
         const [custRes, prodRes, setRes] = await Promise.all([
-          billingApi.getCustomers({ limit: 200 }),
+          billingApi.getCustomers({ limit: 200, partyType: targetPartyType }),
           billingApi.getProducts({ limit: 200, status: 'Active' }),
           billingApi.getSettings(),
         ]);
-        setCustomers(custRes.data?.customers || []);
+        let loadedParties = custRes.data?.customers || [];
+        if (
+          initialDoc?.customerId &&
+          typeof initialDoc.customerId === 'object' &&
+          initialDoc.customerId._id &&
+          !loadedParties.some((c) => c._id === initialDoc.customerId._id)
+        ) {
+          loadedParties = [initialDoc.customerId, ...loadedParties];
+        }
+        setCustomers(loadedParties);
         setProducts(prodRes.data?.products || []);
         const s = setRes.data || {};
         setSettings(s);
 
         if (initialDoc) {
           setCustomerId(initialDoc.customerId?._id || initialDoc.customerId || '');
-          const d1 = isInvoice ? initialDoc.invoiceDate : initialDoc.quotationDate;
+          const d1 = isInvoice
+            ? initialDoc.invoiceDate
+            : isProforma
+            ? initialDoc.proformaDate
+            : initialDoc.quotationDate;
           const d2 = isInvoice ? initialDoc.dueDate : initialDoc.validUntil;
           setDocDate(d1 ? new Date(d1).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
           setSecondaryDate(d2 ? new Date(d2).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+          setBuyerPoNumber(initialDoc.buyerPoNumber || '');
+          setBuyerPoDate(initialDoc.buyerPoDate ? new Date(initialDoc.buyerPoDate).toISOString().split('T')[0] : '');
+          setPaymentTerms(initialDoc.paymentTerms || '100% Advance / Against PI');
+          setDeliveryTerms(initialDoc.deliveryTerms || 'Ex-Works');
+          setDispatchMode(initialDoc.dispatchMode || '');
+          setConsigneeName(initialDoc.consigneeName || '');
+          setConsigneeAddress(initialDoc.consigneeAddress || '');
+          setConsigneeGstin(initialDoc.consigneeGstin || '');
+          setShowConsignee(
+            Boolean(initialDoc.consigneeName || initialDoc.consigneeAddress || initialDoc.consigneeGstin)
+          );
           setPriceListId(initialDoc.priceListId?._id || initialDoc.priceListId || '');
           setPricingMode(initialDoc.pricingMode || 'TAX_EXCLUSIVE');
+          const loadedItemDisc = (initialDoc.items || []).some((it) => Number(it.discountPercentage) > 0);
+          setVisibleColumns({
+            ...DEFAULT_PROFORMA_COLUMNS,
+            ...(initialDoc.visibleColumns || {}),
+            ...(loadedItemDisc && !initialDoc.visibleColumns ? { disc: true } : {}),
+          });
           setItems(
             (initialDoc.items || []).map((it) => ({
               productId: it.productId || null,
@@ -86,9 +158,12 @@ const CommercialDocBuilderModal = ({
               isPriceOverridden: Boolean(it.isPriceOverridden),
               discountPercentage: it.discountPercentage || 0,
               gstPercentage: it.gstPercentage ?? (s.defaultGstPercentage ?? 18),
+              receivedQuantity: it.receivedQuantity || 0,
+              stockRemarks: it.stockRemarks || '',
             }))
           );
           setAdditionalDiscountPercentage(initialDoc.additionalDiscountPercentage || 0);
+          setEnableItemDiscount(loadedItemDisc);
           setAdditionalCharges(
             initialDoc.additionalCharges || { transportation: 0, labour: 0, packaging: 0, other: 0, description: '', gstPercentage: 0 }
           );
@@ -99,12 +174,29 @@ const CommercialDocBuilderModal = ({
           setCustomerId('');
           setDocDate(new Date().toISOString().split('T')[0]);
           setSecondaryDate(new Date(Date.now() + (isInvoice ? 30 : 15) * 86400000).toISOString().split('T')[0]);
+          setBuyerPoNumber('');
+          setBuyerPoDate('');
+          setPaymentTerms('100% Advance / Against PI');
+          setDeliveryTerms('Ex-Works');
+          setDispatchMode('');
+          setConsigneeName('');
+          setConsigneeAddress('');
+          setConsigneeGstin('');
+          setShowConsignee(false);
+          setVisibleColumns(DEFAULT_PROFORMA_COLUMNS);
           setPriceListId('');
           setPricingMode('TAX_EXCLUSIVE');
           setItems([]);
+          setEnableItemDiscount(false);
           setAdditionalDiscountPercentage(0);
           setAdditionalCharges({ transportation: 0, labour: 0, packaging: 0, other: 0, description: '', gstPercentage: 0 });
-          setTermsAndConditions(isInvoice ? s.defaultInvoiceTerms || '' : s.defaultQuotationTerms || '');
+          setTermsAndConditions(
+            isInvoice
+              ? s.defaultInvoiceTerms || ''
+              : isProforma
+              ? s.defaultProformaTerms || ''
+              : s.defaultQuotationTerms || ''
+          );
           setNotes('');
           setAmendmentReason('');
         }
@@ -113,7 +205,7 @@ const CommercialDocBuilderModal = ({
       }
     };
     load();
-  }, [show, initialDoc, isInvoice]);
+  }, [show, initialDoc, isInvoice, isProforma, targetPartyType]);
 
   useEffect(() => {
     if (!priceListId) {
@@ -133,6 +225,20 @@ const CommercialDocBuilderModal = ({
     () => customers.find((c) => c._id === customerId) || null,
     [customers, customerId]
   );
+
+  const filteredParties = useMemo(() => {
+    const q = partySearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.customerName?.toLowerCase().includes(q) ||
+        c.customerCode?.toLowerCase().includes(q) ||
+        c.mobile?.toLowerCase().includes(q) ||
+        c.gstin?.toLowerCase().includes(q) ||
+        c.state?.toLowerCase().includes(q) ||
+        c.contactPerson?.toLowerCase().includes(q)
+    );
+  }, [customers, partySearch]);
 
   const taxType = useMemo(() => {
     if (settings.stateCode && selectedCustomer?.stateCode) {
@@ -164,7 +270,8 @@ const CommercialDocBuilderModal = ({
 
   const addProductItem = (prod) => {
     const plItem = priceListMap.get(prod._id);
-    const unitPrice = plItem ? plItem.sellingPrice : prod.sellingPrice;
+    const listPrice = plItem ? plItem.listPrice : prod.listPrice;
+    const prodDisc = plItem ? (plItem.discountPercentage || 0) : (prod.discountPercentage || 0);
     const gstPct = plItem ? plItem.gstPercentage : prod.gstPercentage;
 
     setItems((prev) => [
@@ -179,10 +286,11 @@ const CommercialDocBuilderModal = ({
         catalogueNumber: prod.catalogueNumber || '',
         quantity: 1,
         unit: prod.unit || 'Nos',
-        unitPrice: unitPrice || 0,
-        originalListPrice: plItem?.listPrice ?? prod.listPrice ?? unitPrice,
+        unitPrice: listPrice ?? prod.sellingPrice ?? 0,
+        originalListPrice: listPrice ?? prod.sellingPrice ?? 0,
+        catalogueDiscountPercentage: prodDisc,
         isPriceOverridden: false,
-        discountPercentage: 0,
+        discountPercentage: enableItemDiscount ? prodDisc : 0,
         gstPercentage: gstPct ?? (settings.defaultGstPercentage ?? 18),
       },
     ]);
@@ -203,6 +311,7 @@ const CommercialDocBuilderModal = ({
         unit: 'Nos',
         unitPrice: 0,
         originalListPrice: 0,
+        catalogueDiscountPercentage: 0,
         isPriceOverridden: true,
         discountPercentage: 0,
         gstPercentage: settings.defaultGstPercentage ?? 18,
@@ -218,13 +327,70 @@ const CommercialDocBuilderModal = ({
     setItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const handleToggleItemDiscount = (checked) => {
+    setEnableItemDiscount(checked);
+    if (isProforma) {
+      setVisibleColumns((prev) => ({ ...prev, disc: checked }));
+    }
+    if (!checked) {
+      setItems((prev) => prev.map((it) => ({ ...it, discountPercentage: 0 })));
+    } else {
+      setItems((prev) =>
+        prev.map((it) => {
+          if (Number(it.discountPercentage) > 0) return it;
+          const prod = it.productId ? products.find((p) => p._id === it.productId) : null;
+          const restoredDisc = it.catalogueDiscountPercentage ?? prod?.discountPercentage ?? 0;
+          return { ...it, discountPercentage: restoredDisc };
+        })
+      );
+    }
+  };
+
+  const handleToggleProformaColumn = (colKey, checked) => {
+    setVisibleColumns((prev) => ({ ...prev, [colKey]: checked }));
+    if (colKey === 'disc') {
+      handleToggleItemDiscount(checked);
+    }
+  };
+
+  const applyProformaPreset = (preset) => {
+    if (preset === 'WANTING') {
+      setVisibleColumns({
+        brandCat: true,
+        hsn: true,
+        qty: true,
+        unit: true,
+        rate: false,
+        disc: false,
+        gst: false,
+        lineTotal: false,
+      });
+      handleToggleItemDiscount(false);
+    } else {
+      setVisibleColumns({
+        brandCat: true,
+        hsn: true,
+        qty: true,
+        unit: true,
+        rate: true,
+        disc: enableItemDiscount,
+        gst: true,
+        lineTotal: true,
+      });
+    }
+  };
+
+  const hasProformaPricing = !isProforma || visibleColumns.rate || visibleColumns.disc || visibleColumns.gst || visibleColumns.lineTotal;
+
   // Live preview totals (authoritative recalculation also runs on backend)
   const totals = useMemo(() => {
     let gross = 0;
     let itemDisc = 0;
     let baseTaxable = 0;
+    let totalWantedQty = 0;
     const pre = items.map((it) => {
       const q = Number(it.quantity) || 0;
+      totalWantedQty += q;
       const p = Number(it.unitPrice) || 0;
       const d = Math.max(0, Math.min(100, Number(it.discountPercentage) || 0));
       const g = Math.max(0, Math.min(100, Number(it.gstPercentage) || 0));
@@ -273,12 +439,22 @@ const CommercialDocBuilderModal = ({
     const raw = round2(taxable + totalGst + addChg);
     const grandTotal = Math.round(raw);
     const roundOff = round2(grandTotal - raw);
-    return { gross, itemDisc, addDiscAmt, taxable, totalGst, addChg, roundOff, grandTotal };
+    return {
+      gross,
+      itemDisc,
+      addDiscAmt,
+      taxable,
+      totalGst,
+      addChg,
+      roundOff,
+      grandTotal,
+      totalWantedQty: Math.round((totalWantedQty + Number.EPSILON) * 1000) / 1000,
+    };
   }, [items, pricingMode, additionalDiscountPercentage, additionalCharges]);
 
   const handleSave = async (targetStatus) => {
     setError('');
-    if (!customerId) return setError('Please select or create a customer.');
+    if (!customerId) return setError('Please select or create a Buyer / Customer first.');
     if (items.length === 0) return setError('Add at least one line item.');
     if (items.some((i) => !i.productName.trim() || Number(i.quantity) <= 0)) {
       return setError('Every line item requires a product name and positive quantity.');
@@ -289,10 +465,25 @@ const CommercialDocBuilderModal = ({
 
     setSaving(true);
     try {
+      const dateField = isInvoice ? 'invoiceDate' : isProforma ? 'proformaDate' : 'quotationDate';
+      const secondaryField = isInvoice ? 'dueDate' : 'validUntil';
       const payload = {
         customerId,
-        [isInvoice ? 'invoiceDate' : 'quotationDate']: docDate,
-        [isInvoice ? 'dueDate' : 'validUntil']: secondaryDate,
+        [dateField]: docDate,
+        [secondaryField]: secondaryDate,
+        ...(isProforma
+          ? {
+              visibleColumns,
+              buyerPoNumber,
+              buyerPoDate: buyerPoDate || null,
+              paymentTerms,
+              deliveryTerms,
+              dispatchMode,
+              consigneeName,
+              consigneeAddress,
+              consigneeGstin,
+            }
+          : {}),
         priceListId: priceListId || null,
         pricingMode,
         taxType,
@@ -310,6 +501,10 @@ const CommercialDocBuilderModal = ({
         res = initialDoc?._id
           ? await billingApi.updateInvoice(initialDoc._id, payload)
           : await billingApi.createInvoice(payload);
+      } else if (isProforma) {
+        res = initialDoc?._id
+          ? await billingApi.updateProformaInvoice(initialDoc._id, payload)
+          : await billingApi.createProformaInvoice(payload);
       } else {
         res = initialDoc?._id
           ? await billingApi.updateQuotation(initialDoc._id, payload)
@@ -331,8 +526,14 @@ const CommercialDocBuilderModal = ({
         onClose={onClose}
         title={
           initialDoc?._id
-            ? `Edit ${isInvoice ? 'Invoice' : 'Quotation'} — ${isInvoice ? initialDoc.invoiceNumber : initialDoc.quotationNumber}`
-            : `Create New ${isInvoice ? 'Tax Invoice' : 'Quotation'}`
+            ? `Edit ${docLabel} — ${
+                isInvoice
+                  ? initialDoc.invoiceNumber
+                  : isProforma
+                  ? initialDoc.proformaNumber
+                  : initialDoc.quotationNumber
+              }`
+            : `Create New ${isInvoice ? 'Tax Invoice' : docLabel}`
         }
         icon={FileText}
         size="full"
@@ -351,43 +552,161 @@ const CommercialDocBuilderModal = ({
               type="button"
               className="erp-btn erp-btn-primary erp-btn-sm"
               disabled={saving}
-              onClick={() => handleSave(isInvoice ? 'Issued' : 'Sent')}
+              onClick={() => handleSave(isInvoice || isProforma ? 'Issued' : 'Sent')}
             >
-              {saving ? 'Saving...' : isInvoice ? 'Generate & Issue Invoice' : 'Generate Quotation'}
+              {saving
+                ? 'Saving...'
+                : isInvoice
+                ? 'Generate & Issue Invoice'
+                : isProforma
+                ? 'Generate & Issue Proforma'
+                : 'Generate Quotation'}
             </button>
           </>
         }
       >
         {error && <div className="alert alert-danger small py-2 mb-3">{error}</div>}
 
-        {/* Top Header Fields */}
+        {/* Step 1: Buyer / Customer First & Top Header Fields */}
         <div className="row g-3 mb-3">
-          <div className="col-md-4">
+          <div className="col-md-4" ref={partyPickerRef}>
             <div className="d-flex justify-content-between align-items-center">
-              <label className="erp-label mb-1">Customer *</label>
+              <label className="erp-label mb-1">
+                {isProforma ? '1. Select Buyer *' : 'Customer *'}
+              </label>
               <button
                 type="button"
                 className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
                 onClick={() => setShowInlineCustomer(true)}
               >
-                <UserPlus size={13} /> New Customer
+                <UserPlus size={13} /> {isProforma ? 'New Buyer' : 'New Customer'}
               </button>
             </div>
-            <select
-              className="erp-select"
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">Select Customer...</option>
-              {customers.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.customerCode} — {c.customerName} ({c.state || 'No State'})
-                </option>
-              ))}
-            </select>
+            <div className="position-relative">
+              <div className="position-relative d-flex align-items-center">
+                <Search
+                  size={14}
+                  className="text-muted position-absolute"
+                  style={{ left: '10px', pointerEvents: 'none' }}
+                />
+                <input
+                  type="text"
+                  className="erp-input"
+                  style={{ paddingLeft: '30px', paddingRight: customerId ? '50px' : '28px' }}
+                  placeholder={`Search & select ${targetPartyType}...`}
+                  value={
+                    partyDropdownOpen
+                      ? partySearch
+                      : selectedCustomer
+                      ? `${selectedCustomer.customerCode} — ${selectedCustomer.customerName}${selectedCustomer.state ? ` (${selectedCustomer.state})` : ''}`
+                      : ''
+                  }
+                  onFocus={() => {
+                    setPartySearch('');
+                    setPartyDropdownOpen(true);
+                  }}
+                  onClick={() => {
+                    if (!partyDropdownOpen) {
+                      setPartySearch('');
+                      setPartyDropdownOpen(true);
+                    }
+                  }}
+                  onChange={(e) => {
+                    setPartySearch(e.target.value);
+                    if (!partyDropdownOpen) setPartyDropdownOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setPartyDropdownOpen(false);
+                  }}
+                />
+                {customerId && (
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm p-0 text-muted position-absolute"
+                    style={{ right: '26px', lineHeight: 1 }}
+                    title={`Clear ${targetPartyType}`}
+                    onClick={() => {
+                      setCustomerId('');
+                      setPartySearch('');
+                      setPartyDropdownOpen(true);
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm p-0 text-muted position-absolute"
+                  style={{ right: '8px', lineHeight: 1 }}
+                  onClick={() => setPartyDropdownOpen((open) => !open)}
+                  tabIndex={-1}
+                >
+                  <ChevronDown size={14} />
+                </button>
+              </div>
+
+              {partyDropdownOpen && (
+                <div
+                  className="position-absolute w-100 bg-white border rounded-3 shadow-lg mt-1"
+                  style={{ zIndex: 1060, maxHeight: '260px', overflowY: 'auto' }}
+                >
+                  {filteredParties.length === 0 ? (
+                    <div className="p-3 text-center small text-muted">
+                      <div>No matching {targetPartyType.toLowerCase()}s found.</div>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm p-0 mt-1 fw-semibold text-decoration-none"
+                        onClick={() => {
+                          setPartyDropdownOpen(false);
+                          setShowInlineCustomer(true);
+                        }}
+                      >
+                        + Register New {targetPartyType}
+                      </button>
+                    </div>
+                  ) : (
+                    filteredParties.map((c) => {
+                      const isSelected = c._id === customerId;
+                      return (
+                        <button
+                          key={c._id}
+                          type="button"
+                          className={`w-100 text-start px-3 py-2 border-0 border-bottom bg-transparent ${
+                            isSelected ? 'bg-primary bg-opacity-10' : ''
+                          }`}
+                          style={{ cursor: 'pointer' }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setCustomerId(c._id);
+                            setPartySearch('');
+                            setPartyDropdownOpen(false);
+                          }}
+                        >
+                          <div className="d-flex justify-content-between align-items-center gap-2">
+                            <span className="fw-semibold small text-dark text-truncate">
+                              {c.customerName}
+                            </span>
+                            <span className="badge bg-light text-primary border font-monospace" style={{ fontSize: '0.68rem' }}>
+                              {c.customerCode}
+                            </span>
+                          </div>
+                          <div className="text-muted text-truncate" style={{ fontSize: '0.73rem' }}>
+                            {[c.mobile, c.state, c.gstin ? `GSTIN: ${c.gstin}` : 'Unregistered']
+                              .filter(Boolean)
+                              .join(' • ')}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
           </div>
           <div className="col-md-2">
-            <label className="erp-label">{isInvoice ? 'Invoice Date' : 'Quotation Date'}</label>
+            <label className="erp-label">
+              {isInvoice ? 'Invoice Date' : isProforma ? 'Proforma Date' : 'Quotation Date'}
+            </label>
             <input type="date" className="erp-input" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
           </div>
           <div className="col-md-2">
@@ -407,10 +726,135 @@ const CommercialDocBuilderModal = ({
           </div>
         </div>
 
+        {/* Selected Buyer / Customer Snapshot & Proforma Order Details */}
+        {(selectedCustomer || isProforma) && (
+          <div className="p-2.5 rounded-3 bg-light border mb-3">
+            {selectedCustomer ? (
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div>
+                  <span className="fw-bold text-dark">{selectedCustomer.customerName}</span>
+                  <span className="text-muted ms-2">
+                    {selectedCustomer.gstin ? `GSTIN: ${selectedCustomer.gstin}` : `Unregistered ${targetPartyType}`}
+                  </span>
+                  {selectedCustomer.mobile && <span className="text-muted ms-2">• {selectedCustomer.mobile}</span>}
+                </div>
+                <div className="text-muted">
+                  {[selectedCustomer.billingAddress, selectedCustomer.state, selectedCustomer.pinCode]
+                    .filter(Boolean)
+                    .join(', ') || 'No billing address on file'}
+                </div>
+              </div>
+            ) : (
+              <div className="small text-muted">
+                <strong>Buyer First:</strong> Select an existing Buyer or click <strong>+ New Buyer</strong> above before adding items.
+              </div>
+            )}
+
+            {isProforma && (
+              <div className="row g-2 mt-2 pt-2 border-top">
+                <div className="col-md-2">
+                  <label className="erp-label">Buyer PO No.</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="e.g. PO-2026-014"
+                    value={buyerPoNumber}
+                    onChange={(e) => setBuyerPoNumber(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-2">
+                  <label className="erp-label">Buyer PO Date</label>
+                  <input
+                    type="date"
+                    className="erp-input"
+                    value={buyerPoDate}
+                    onChange={(e) => setBuyerPoDate(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-3">
+                  <label className="erp-label">Payment Terms</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="100% Advance / Against PI"
+                    value={paymentTerms}
+                    onChange={(e) => setPaymentTerms(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-2">
+                  <label className="erp-label">Delivery Terms</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="Ex-Works"
+                    value={deliveryTerms}
+                    onChange={(e) => setDeliveryTerms(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-3">
+                  <div className="d-flex justify-content-between align-items-center">
+                    <label className="erp-label mb-1">Dispatch Mode</label>
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-decoration-none"
+                      style={{ fontSize: '0.72rem' }}
+                      onClick={() => setShowConsignee((v) => !v)}
+                    >
+                      {showConsignee ? 'Hide Ship-To' : '+ Consignee / Ship-To'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="Transport / Courier / Self"
+                    value={dispatchMode}
+                    onChange={(e) => setDispatchMode(e.target.value)}
+                  />
+                </div>
+
+                {showConsignee && (
+                  <>
+                    <div className="col-md-4">
+                      <label className="erp-label">Consignee / Ship-To Name</label>
+                      <input
+                        type="text"
+                        className="erp-input"
+                        placeholder="Project Site / Receiver Name"
+                        value={consigneeName}
+                        onChange={(e) => setConsigneeName(e.target.value)}
+                      />
+                    </div>
+                    <div className="col-md-5">
+                      <label className="erp-label">Consignee Address</label>
+                      <input
+                        type="text"
+                        className="erp-input"
+                        placeholder="Delivery address if different from buyer billing address"
+                        value={consigneeAddress}
+                        onChange={(e) => setConsigneeAddress(e.target.value)}
+                      />
+                    </div>
+                    <div className="col-md-3">
+                      <label className="erp-label">Consignee GSTIN</label>
+                      <input
+                        type="text"
+                        className="erp-input text-uppercase"
+                        placeholder="Optional GSTIN"
+                        value={consigneeGstin}
+                        onChange={(e) => setConsigneeGstin(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Product Selector Bar */}
         <div className="p-3 rounded-3 bg-light border mb-3">
           <div className="row g-2 align-items-center mb-2">
-            <div className="col-md-8">
+            <div className="col-md-7">
               <div className="erp-search-group">
                 <span className="erp-search-icon"><Search size={14} /></span>
                 <input
@@ -422,7 +866,20 @@ const CommercialDocBuilderModal = ({
                 />
               </div>
             </div>
-            <div className="col-md-4 text-end">
+            <div className="col-md-5 d-flex flex-wrap justify-content-md-end align-items-center gap-3">
+              <label
+                className="form-check form-switch d-inline-flex align-items-center gap-2 mb-0 px-2.5 py-1.5 rounded-2 border bg-white"
+                style={{ cursor: 'pointer', fontSize: '0.8rem' }}
+              >
+                <input
+                  type="checkbox"
+                  className="form-check-input m-0"
+                  role="switch"
+                  checked={enableItemDiscount}
+                  onChange={(e) => handleToggleItemDiscount(e.target.checked)}
+                />
+                <span className="fw-semibold text-dark">Enable Item Discount</span>
+              </label>
               <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={addCustomRow}>
                 <Plus size={14} /> Add Custom Line Item
               </button>
@@ -434,121 +891,292 @@ const CommercialDocBuilderModal = ({
               <button
                 key={p._id}
                 type="button"
-                className="btn btn-sm btn-outline-primary bg-white text-start"
+                className="btn btn-sm btn-outline-primary text-start"
                 style={{ fontSize: '0.75rem' }}
                 onClick={() => addProductItem(p)}
               >
-                + <strong>{p.productName}</strong> ({p.brandName || p.productCode}) — {formatINR(priceListMap.get(p._id)?.sellingPrice ?? p.sellingPrice)}
+                + <strong>{p.productName}</strong> ({p.brandName || p.productCode})
               </button>
             ))}
           </div>
         </div>
 
+        {/* Proforma Field Customization Bar */}
+        {isProforma && (
+          <div className="p-2.5 rounded-3 bg-white border mb-3">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div className="d-flex align-items-center gap-2 small fw-bold text-dark">
+                <SlidersHorizontal size={14} className="text-primary" />
+                <span>Customize Proforma Columns (Table &amp; PDF)</span>
+              </div>
+              <div className="d-flex gap-1.5">
+                <button
+                  type="button"
+                  className="btn btn-xs btn-outline-secondary px-2 py-0.5"
+                  style={{ fontSize: '0.73rem' }}
+                  onClick={() => applyProformaPreset('WANTING')}
+                >
+                  Wanting List Only (No Price/Tax)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-outline-primary px-2 py-0.5"
+                  style={{ fontSize: '0.73rem' }}
+                  onClick={() => applyProformaPreset('FULL')}
+                >
+                  Full Invoice Fields
+                </button>
+              </div>
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              {[
+                { key: 'brandCat', label: 'Brand / Cat. No.' },
+                { key: 'hsn', label: 'HSN' },
+                { key: 'qty', label: 'Qty' },
+                { key: 'unit', label: 'Unit' },
+                { key: 'rate', label: 'Rate (₹)' },
+                { key: 'disc', label: 'Disc %' },
+                { key: 'gst', label: 'GST %' },
+                { key: 'lineTotal', label: 'Line Total' },
+              ].map((col) => {
+                const checked = Boolean(visibleColumns[col.key]);
+                return (
+                  <label
+                    key={col.key}
+                    className={`d-inline-flex align-items-center gap-1.5 px-2.5 py-1 rounded-2 border small ${
+                      checked ? 'bg-primary bg-opacity-10 border-primary text-primary fw-semibold' : 'bg-light text-muted'
+                    }`}
+                    style={{ cursor: 'pointer', fontSize: '0.77rem' }}
+                  >
+                    <input
+                      type="checkbox"
+                      className="form-check-input m-0"
+                      checked={checked}
+                      onChange={(e) => handleToggleProformaColumn(col.key, e.target.checked)}
+                    />
+                    <span>{col.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Line Items Table */}
-        <div className="table-responsive border rounded-3 mb-3">
-          <table className="erp-table">
-            <thead>
-              <tr>
-                <th>Product / Brand / Cat. No.</th>
-                <th style={{ width: 90 }}>HSN</th>
-                <th style={{ width: 80 }}>Qty</th>
-                <th style={{ width: 75 }}>Unit</th>
-                <th style={{ width: 110 }}>Rate (₹)</th>
-                <th style={{ width: 80 }}>Disc %</th>
-                <th style={{ width: 75 }}>GST %</th>
-                <th className="text-end" style={{ width: 110 }}>Line Total</th>
-                <th style={{ width: 45 }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 ? (
-                <tr><td colSpan={9} className="text-center text-muted small py-4">Click products above or add a custom line item.</td></tr>
-              ) : (
-                items.map((it, idx) => {
-                  const g = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
-                  const d = g * ((Number(it.discountPercentage) || 0) / 100);
-                  const taxable = pricingMode === 'TAX_INCLUSIVE' ? (g - d) / (1 + (Number(it.gstPercentage) || 0) / 100) : g - d;
-                  const total = pricingMode === 'TAX_INCLUSIVE' ? g - d : taxable * (1 + (Number(it.gstPercentage) || 0) / 100);
-                  return (
-                    <tr key={idx}>
-                      <td>
-                        <input
-                          type="text"
-                          className="erp-input mb-1"
-                          value={it.productName}
-                          placeholder="Item description"
-                          onChange={(e) => updateItem(idx, { productName: e.target.value })}
-                        />
-                        <div className="d-flex gap-1">
-                          <input
-                            type="text"
-                            className="erp-input"
-                            style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem' }}
-                            placeholder="Make/Brand"
-                            value={it.brand}
-                            onChange={(e) => updateItem(idx, { brand: e.target.value })}
-                          />
-                          <input
-                            type="text"
-                            className="erp-input"
-                            style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem' }}
-                            placeholder="Cat. No."
-                            value={it.catalogueNumber}
-                            onChange={(e) => updateItem(idx, { catalogueNumber: e.target.value })}
-                          />
-                        </div>
-                      </td>
-                      <td><input type="text" className="erp-input" value={it.hsnCode} onChange={(e) => updateItem(idx, { hsnCode: e.target.value })} /></td>
-                      <td><input type="number" step="0.01" min="0.01" className="erp-input" value={it.quantity} onChange={(e) => updateItem(idx, { quantity: e.target.value })} /></td>
-                      <td><input type="text" className="erp-input" value={it.unit} onChange={(e) => updateItem(idx, { unit: e.target.value })} /></td>
-                      <td>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          className="erp-input"
-                          value={it.unitPrice}
-                          onChange={(e) => updateItem(idx, { unitPrice: e.target.value, isPriceOverridden: true })}
-                        />
-                        {it.isPriceOverridden && <small className="text-warning-emphasis" style={{ fontSize: '0.68rem' }}>Overridden</small>}
-                      </td>
-                      <td><input type="number" step="0.01" min="0" max="100" className="erp-input" value={it.discountPercentage} onChange={(e) => updateItem(idx, { discountPercentage: e.target.value })} /></td>
-                      <td><input type="number" step="0.01" min="0" max="100" className="erp-input" value={it.gstPercentage} onChange={(e) => updateItem(idx, { gstPercentage: e.target.value })} /></td>
-                      <td className="text-end fw-bold small">{formatINR(total)}</td>
-                      <td>
-                        <button type="button" className="erp-btn erp-btn-ghost erp-btn-sm text-danger" onClick={() => removeItem(idx)}>
-                          <Trash2 size={14} />
-                        </button>
+        {(() => {
+          const showBrandCatCol = !isProforma || visibleColumns.brandCat;
+          const showHsnCol = !isProforma || visibleColumns.hsn;
+          const showQtyCol = !isProforma || visibleColumns.qty;
+          const showUnitCol = !isProforma || visibleColumns.unit;
+          const showRateCol = !isProforma || visibleColumns.rate;
+          const showDiscCol = !isProforma || visibleColumns.disc;
+          const showGstCol = !isProforma || visibleColumns.gst;
+          const showLineTotalCol = !isProforma || visibleColumns.lineTotal;
+          const colSpanCount =
+            2 +
+            (showHsnCol ? 1 : 0) +
+            (showQtyCol ? 1 : 0) +
+            (showUnitCol ? 1 : 0) +
+            (showRateCol ? 1 : 0) +
+            (showDiscCol ? 1 : 0) +
+            (showGstCol ? 1 : 0) +
+            (showLineTotalCol ? 1 : 0);
+
+          return (
+            <div className="table-responsive border rounded-3 mb-3">
+              <table className="erp-table" style={{ minWidth: hasProformaPricing ? '820px' : '560px' }}>
+                <thead>
+                  <tr>
+                    <th style={{ minWidth: '230px', padding: '0.6rem 0.5rem' }}>
+                      {showBrandCatCol ? 'Product / Brand / Cat. No.' : 'Product'}
+                    </th>
+                    {showHsnCol && <th style={{ width: '105px', minWidth: '95px', padding: '0.6rem 0.45rem' }}>HSN</th>}
+                    {showQtyCol && (
+                      <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>
+                        {isProforma ? 'Wanted Qty' : 'Qty'}
+                      </th>
+                    )}
+                    {showUnitCol && <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>Unit</th>}
+                    {showRateCol && <th style={{ width: '115px', minWidth: '105px', padding: '0.6rem 0.45rem' }}>Rate (₹)</th>}
+                    {showDiscCol && (
+                      <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>
+                        Disc %
+                        {!enableItemDiscount && (
+                          <span className="d-block text-muted fw-normal" style={{ fontSize: '0.65rem', textTransform: 'none' }}>
+                            Disabled
+                          </span>
+                        )}
+                      </th>
+                    )}
+                    {showGstCol && <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>GST %</th>}
+                    {showLineTotalCol && (
+                      <th className="text-end" style={{ width: '110px', minWidth: '100px', padding: '0.6rem 0.5rem' }}>Line Total</th>
+                    )}
+                    <th style={{ width: '42px', padding: '0.6rem 0.3rem' }}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.length === 0 ? (
+                    <tr>
+                      <td colSpan={colSpanCount} className="text-center text-muted small py-4">
+                        Click products above or add a custom line item.
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ) : (
+                    items.map((it, idx) => {
+                      const g = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+                      const d = g * ((Number(it.discountPercentage) || 0) / 100);
+                      const taxable = pricingMode === 'TAX_INCLUSIVE' ? (g - d) / (1 + (Number(it.gstPercentage) || 0) / 100) : g - d;
+                      const total = pricingMode === 'TAX_INCLUSIVE' ? g - d : taxable * (1 + (Number(it.gstPercentage) || 0) / 100);
+                      const compactInputStyle = { padding: '0.42rem 0.55rem', fontSize: '0.84rem' };
+                      const compactCellStyle = { padding: '0.55rem 0.4rem' };
+                      return (
+                        <tr key={idx}>
+                          <td style={{ padding: '0.55rem 0.5rem' }}>
+                            <input
+                              type="text"
+                              className={`erp-input ${showBrandCatCol ? 'mb-1' : ''}`}
+                              style={compactInputStyle}
+                              value={it.productName}
+                              placeholder="Item description"
+                              onChange={(e) => updateItem(idx, { productName: e.target.value })}
+                            />
+                            {showBrandCatCol && (
+                              <div className="d-flex gap-1">
+                                <input
+                                  type="text"
+                                  className="erp-input"
+                                  style={{ fontSize: '0.75rem', padding: '0.25rem 0.45rem' }}
+                                  placeholder="Make/Brand"
+                                  value={it.brand}
+                                  onChange={(e) => updateItem(idx, { brand: e.target.value })}
+                                />
+                                <input
+                                  type="text"
+                                  className="erp-input"
+                                  style={{ fontSize: '0.75rem', padding: '0.25rem 0.45rem' }}
+                                  placeholder="Cat. No."
+                                  value={it.catalogueNumber}
+                                  onChange={(e) => updateItem(idx, { catalogueNumber: e.target.value })}
+                                />
+                              </div>
+                            )}
+                          </td>
+                          {showHsnCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                className="erp-input"
+                                style={{ ...compactInputStyle, minWidth: '82px' }}
+                                placeholder="HSN"
+                                value={it.hsnCode}
+                                onChange={(e) => updateItem(idx, { hsnCode: e.target.value })}
+                              />
+                            </td>
+                          )}
+                          {showQtyCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className="erp-input text-end"
+                                style={{ ...compactInputStyle, minWidth: '64px' }}
+                                value={it.quantity}
+                                onChange={(e) => updateItem(idx, { quantity: sanitizeNumericInput(e.target.value) })}
+                              />
+                            </td>
+                          )}
+                          {showUnitCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                className="erp-input"
+                                style={{ ...compactInputStyle, minWidth: '64px' }}
+                                value={it.unit}
+                                onChange={(e) => updateItem(idx, { unit: e.target.value })}
+                              />
+                            </td>
+                          )}
+                          {showRateCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className="erp-input text-end"
+                                style={{ ...compactInputStyle, minWidth: '92px' }}
+                                value={it.unitPrice}
+                                onChange={(e) => updateItem(idx, { unitPrice: sanitizeNumericInput(e.target.value), isPriceOverridden: true })}
+                              />
+                              {it.isPriceOverridden && <small className="text-warning-emphasis d-block" style={{ fontSize: '0.68rem' }}>Overridden</small>}
+                            </td>
+                          )}
+                          {showDiscCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className="erp-input text-end"
+                                style={{ ...compactInputStyle, minWidth: '64px' }}
+                                disabled={!enableItemDiscount}
+                                title={enableItemDiscount ? 'Item discount %' : 'Turn on "Enable Item Discount" above to edit'}
+                                value={enableItemDiscount ? it.discountPercentage : 0}
+                                onChange={(e) => updateItem(idx, { discountPercentage: sanitizeNumericInput(e.target.value) })}
+                              />
+                            </td>
+                          )}
+                          {showGstCol && (
+                            <td style={compactCellStyle}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className="erp-input text-end"
+                                style={{ ...compactInputStyle, minWidth: '64px' }}
+                                value={it.gstPercentage}
+                                onChange={(e) => updateItem(idx, { gstPercentage: sanitizeNumericInput(e.target.value) })}
+                              />
+                            </td>
+                          )}
+                          {showLineTotalCol && (
+                            <td className="text-end fw-bold small" style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap' }}>{formatINR(total)}</td>
+                          )}
+                          <td style={{ padding: '0.55rem 0.3rem' }}>
+                            <button type="button" className="erp-btn erp-btn-ghost erp-btn-sm text-danger" onClick={() => removeItem(idx)}>
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
 
         {/* Bottom Charges, Terms & Live Summary */}
         <div className="row g-3">
           <div className="col-lg-7">
-            <div className="row g-2 mb-2">
-              <div className="col-md-3">
-                <label className="erp-label">Addl. Disc %</label>
-                <input type="number" step="0.01" min="0" max="100" className="erp-input" value={additionalDiscountPercentage} onChange={(e) => setAdditionalDiscountPercentage(e.target.value)} />
+            {hasProformaPricing && (
+              <div className="row g-2 mb-2">
+                <div className="col-md-3">
+                  <label className="erp-label">Addl. Disc %</label>
+                  <input type="text" inputMode="decimal" className="erp-input" value={additionalDiscountPercentage} onChange={(e) => setAdditionalDiscountPercentage(sanitizeNumericInput(e.target.value))} />
+                </div>
+                <div className="col-md-3">
+                  <label className="erp-label">Transport (₹)</label>
+                  <input type="text" inputMode="decimal" className="erp-input" value={additionalCharges.transportation} onChange={(e) => setAdditionalCharges({ ...additionalCharges, transportation: sanitizeNumericInput(e.target.value) })} />
+                </div>
+                <div className="col-md-3">
+                  <label className="erp-label">Labour (₹)</label>
+                  <input type="text" inputMode="decimal" className="erp-input" value={additionalCharges.labour} onChange={(e) => setAdditionalCharges({ ...additionalCharges, labour: sanitizeNumericInput(e.target.value) })} />
+                </div>
+                <div className="col-md-3">
+                  <label className="erp-label">Other Charges (₹)</label>
+                  <input type="text" inputMode="decimal" className="erp-input" value={additionalCharges.other} onChange={(e) => setAdditionalCharges({ ...additionalCharges, other: sanitizeNumericInput(e.target.value) })} />
+                </div>
               </div>
-              <div className="col-md-3">
-                <label className="erp-label">Transport (₹)</label>
-                <input type="number" step="0.01" min="0" className="erp-input" value={additionalCharges.transportation} onChange={(e) => setAdditionalCharges({ ...additionalCharges, transportation: e.target.value })} />
-              </div>
-              <div className="col-md-3">
-                <label className="erp-label">Labour (₹)</label>
-                <input type="number" step="0.01" min="0" className="erp-input" value={additionalCharges.labour} onChange={(e) => setAdditionalCharges({ ...additionalCharges, labour: e.target.value })} />
-              </div>
-              <div className="col-md-3">
-                <label className="erp-label">Other Charges (₹)</label>
-                <input type="number" step="0.01" min="0" className="erp-input" value={additionalCharges.other} onChange={(e) => setAdditionalCharges({ ...additionalCharges, other: e.target.value })} />
-              </div>
-            </div>
+            )}
             <div className="mb-2">
               <label className="erp-label">Terms &amp; Conditions</label>
               <textarea className="erp-textarea" rows={3} value={termsAndConditions} onChange={(e) => setTermsAndConditions(e.target.value)} />
@@ -562,20 +1190,38 @@ const CommercialDocBuilderModal = ({
           </div>
 
           <div className="col-lg-5">
-            <div className="p-3 rounded-3 bg-light border">
-              <h6 className="fw-bold mb-2">Financial Summary</h6>
-              <div className="d-flex justify-content-between small mb-1"><span>Gross Subtotal</span><strong>{formatINR(totals.gross)}</strong></div>
-              <div className="d-flex justify-content-between small mb-1"><span>Item Discounts</span><span>- {formatINR(totals.itemDisc)}</span></div>
-              {totals.addDiscAmt > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Discount</span><span>- {formatINR(totals.addDiscAmt)}</span></div>}
-              <div className="d-flex justify-content-between small mb-1"><span>Taxable Amount</span><strong>{formatINR(totals.taxable)}</strong></div>
-              <div className="d-flex justify-content-between small mb-1"><span>Total GST ({taxType === 'IGST' ? 'IGST' : 'CGST + SGST'})</span><strong>{formatINR(totals.totalGst)}</strong></div>
-              {totals.addChg > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Charges</span><strong>{formatINR(totals.addChg)}</strong></div>}
-              <div className="d-flex justify-content-between small mb-2"><span>Round Off</span><span>{totals.roundOff}</span></div>
-              <div className="d-flex justify-content-between pt-2 border-top fs-5 fw-bold text-primary">
-                <span>Grand Total</span>
-                <span>{formatINR(totals.grandTotal)}</span>
+            {isProforma && !hasProformaPricing ? (
+              <div className="p-3 rounded-3 bg-light border">
+                <h6 className="fw-bold mb-2">Wanting Products Summary</h6>
+                <div className="d-flex justify-content-between small mb-1">
+                  <span>Product Lines Requested</span>
+                  <strong>{items.length}</strong>
+                </div>
+                <div className="d-flex justify-content-between small mb-1">
+                  <span>Total Wanted Quantity</span>
+                  <strong>{totals.totalWantedQty}</strong>
+                </div>
+                <div className="d-flex justify-content-between small pt-2 border-top mt-2 text-primary fw-semibold">
+                  <span>Stock Arrival Tracking</span>
+                  <span>{initialDoc?.stockStatus || 'Pending (Track after sending)'}</span>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-3 rounded-3 bg-light border">
+                <h6 className="fw-bold mb-2">Financial Summary</h6>
+                <div className="d-flex justify-content-between small mb-1"><span>Gross Subtotal</span><strong>{formatINR(totals.gross)}</strong></div>
+                <div className="d-flex justify-content-between small mb-1"><span>Item Discounts</span><span>- {formatINR(totals.itemDisc)}</span></div>
+                {totals.addDiscAmt > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Discount</span><span>- {formatINR(totals.addDiscAmt)}</span></div>}
+                <div className="d-flex justify-content-between small mb-1"><span>Taxable Amount</span><strong>{formatINR(totals.taxable)}</strong></div>
+                <div className="d-flex justify-content-between small mb-1"><span>Total GST ({taxType === 'IGST' ? 'IGST' : 'CGST + SGST'})</span><strong>{formatINR(totals.totalGst)}</strong></div>
+                {totals.addChg > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Charges</span><strong>{formatINR(totals.addChg)}</strong></div>}
+                <div className="d-flex justify-content-between small mb-2"><span>Round Off</span><span>{totals.roundOff}</span></div>
+                <div className="d-flex justify-content-between pt-2 border-top fs-5 fw-bold text-primary">
+                  <span>Grand Total</span>
+                  <span>{formatINR(totals.grandTotal)}</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </Modal>
@@ -583,9 +1229,17 @@ const CommercialDocBuilderModal = ({
       <CustomerFormModal
         show={showInlineCustomer}
         onClose={() => setShowInlineCustomer(false)}
+        defaultPartyType={targetPartyType}
         onSaved={(newCust) => {
-          setCustomers((prev) => [newCust, ...prev]);
-          setCustomerId(newCust._id);
+          const newPartyRole = newCust.partyType || 'Customer';
+          if (newPartyRole === targetPartyType) {
+            setCustomers((prev) => [newCust, ...prev]);
+            setCustomerId(newCust._id);
+          } else {
+            setError(
+              `Registered as ${newPartyRole}. Select a ${targetPartyType} for ${docLabel}s, or change User Type in Users.`
+            );
+          }
         }}
       />
     </>

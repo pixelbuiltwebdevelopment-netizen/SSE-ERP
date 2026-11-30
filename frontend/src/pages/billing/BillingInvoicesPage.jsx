@@ -15,7 +15,7 @@ import EmptyState from '../../components/common/EmptyState';
 import Pagination from '../../components/common/Pagination';
 import Modal from '../../components/common/Modal';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { formatINR, formatShortDate } from './components/BillingNavTabs';
+import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
 import CommercialDocBuilderModal from './components/CommercialDocBuilderModal';
 import DocumentPreviewModal from './components/DocumentPreviewModal';
 
@@ -351,13 +351,11 @@ const BillingInvoicesPage = () => {
               <div className="col-md-6">
                 <label className="erp-label">Payment Amount (₹) *</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  max={paymentInvoice.outstandingBalance}
+                  type="text"
+                  inputMode="decimal"
                   className="erp-input"
                   value={paymentForm.amount}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, amount: sanitizeNumericInput(e.target.value) })}
                   required
                 />
               </div>

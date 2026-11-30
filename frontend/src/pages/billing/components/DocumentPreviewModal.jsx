@@ -54,13 +54,20 @@ const DocumentPreviewModal = ({ show, onClose, type = 'QUOTATION', documentData 
     }
   };
 
-  const docNum = type === 'INVOICE' ? documentData?.invoiceNumber : documentData?.quotationNumber;
+  const docNum =
+    type === 'INVOICE'
+      ? documentData?.invoiceNumber
+      : type === 'PROFORMA'
+      ? documentData?.proformaNumber
+      : documentData?.quotationNumber;
+  const docLabel =
+    type === 'INVOICE' ? 'Tax Invoice' : type === 'PROFORMA' ? 'Proforma Invoice' : 'Quotation';
 
   return (
     <Modal
       show={show}
       onClose={onClose}
-      title={`${type === 'INVOICE' ? 'Tax Invoice' : 'Quotation'} A4 Preview — ${docNum || ''}`}
+      title={`${docLabel} A4 Preview — ${docNum || ''}`}
       icon={FileText}
       size="xl"
       footer={

@@ -88,8 +88,9 @@ const BILLING_SUBMENUS = [
   // Hidden for now: Excel Import Center & Price Lists
   // { title: 'Excel Import Center', path: '/billing/excel-import', icon: FileSpreadsheet },
   // { title: 'Price Lists', path: '/billing/price-lists', icon: Tags },
-  { title: 'Customers', path: '/billing/customers', icon: UserCheck },
+  { title: 'Users', path: '/billing/users', icon: UserCheck },
   { title: 'Quotations', path: '/billing/quotations', icon: FileText },
+  { title: 'Proforma Invoices', path: '/billing/proforma-invoices', icon: FileSpreadsheet },
   { title: 'Invoices', path: '/billing/invoices', icon: FileCheck2 },
   { title: 'Payments', path: '/billing/payments', icon: CreditCard },
   { title: 'Reports', path: '/billing/reports', icon: BarChart3 },
@@ -226,95 +227,7 @@ const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMob
           2. NAVIGATION MENU GROUPS
           ────────────────────────────────────────────────────────── */}
       <div className="px-3 py-2 flex-grow-1 overflow-x-hidden overflow-y-auto position-relative" style={{ zIndex: 2 }}>
-        {NAVIGATION_GROUPS.map((group, gIdx) => {
-          const GroupIcon = group.groupIcon;
-          const visibleItems = group.items.filter((item) => {
-            return item.alwaysVisible || isSuperAdmin || can(item.module, item.action || 'view');
-          });
-
-          if (visibleItems.length === 0) return null;
-
-          return (
-            <div key={gIdx} className="mb-2">
-              {showExpandedText ? (
-                <div className="sse-sidebar-section-header">
-                  <div className="sse-sidebar-section-icon">
-                    <GroupIcon size={14} strokeWidth={2.2} />
-                  </div>
-                  <span className="sse-sidebar-section-title">{group.groupTitle}</span>
-                  <div className="sse-sidebar-section-line" />
-                </div>
-              ) : (
-                <div
-                  className="my-3 mx-auto"
-                  style={{
-                    width: '28px',
-                    height: '1px',
-                    backgroundColor: 'rgba(0, 194, 255, 0.25)',
-                  }}
-                />
-              )}
-
-              <ul className="list-unstyled mb-0 d-flex flex-column gap-1">
-                {visibleItems.map((item) => {
-                  const ItemIcon = item.icon;
-
-                  return (
-                    <li
-                      className="sse-sidebar-nav-item position-relative"
-                      key={item.path}
-                      onMouseEnter={() => !showExpandedText && setHoveredTooltip(item.title)}
-                      onMouseLeave={() => !showExpandedText && setHoveredTooltip(null)}
-                    >
-                      <NavLink
-                        to={item.path}
-                        onClick={onClose}
-                        className={({ isActive }) =>
-                          `sse-sidebar-nav-link ${
-                            !showExpandedText ? 'justify-content-center px-0' : ''
-                          } ${isActive ? 'active' : ''}`
-                        }
-                      >
-                        <div className="sse-nav-icon">
-                          <ItemIcon size={18} strokeWidth={2.1} />
-                        </div>
-
-                        {showExpandedText && (
-                          <>
-                            <span className="sse-nav-text">{item.title}</span>
-                            <ChevronRight size={14} strokeWidth={2.4} className="sse-nav-chevron" />
-                          </>
-                        )}
-                      </NavLink>
-
-                      {/* Tooltip on Collapsed Mode */}
-                      {!showExpandedText && hoveredTooltip === item.title && (
-                        <div
-                          className="position-absolute shadow-lg px-2.5 py-1.5 rounded-2 text-white text-nowrap fw-semibold"
-                          style={{
-                            left: 'calc(100% + 14px)',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            backgroundColor: '#07152b',
-                            border: '1px solid #00c2ff',
-                            fontSize: '0.78rem',
-                            zIndex: 9999,
-                            pointerEvents: 'none',
-                            boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
-                          }}
-                        >
-                          {item.title}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          );
-        })}
-
-        {/* Super Admin Exclusive: Billing & Commercial Management */}
+        {/* Super Admin Exclusive: Billing & Commercial Management (Top Position above Workspace) */}
         {isStrictSuperAdmin && (
           <div className="mb-2">
             {showExpandedText ? (
@@ -427,6 +340,94 @@ const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMob
             </ul>
           </div>
         )}
+
+        {NAVIGATION_GROUPS.map((group, gIdx) => {
+          const GroupIcon = group.groupIcon;
+          const visibleItems = group.items.filter((item) => {
+            return item.alwaysVisible || isSuperAdmin || can(item.module, item.action || 'view');
+          });
+
+          if (visibleItems.length === 0) return null;
+
+          return (
+            <div key={gIdx} className="mb-2">
+              {showExpandedText ? (
+                <div className="sse-sidebar-section-header">
+                  <div className="sse-sidebar-section-icon">
+                    <GroupIcon size={14} strokeWidth={2.2} />
+                  </div>
+                  <span className="sse-sidebar-section-title">{group.groupTitle}</span>
+                  <div className="sse-sidebar-section-line" />
+                </div>
+              ) : (
+                <div
+                  className="my-3 mx-auto"
+                  style={{
+                    width: '28px',
+                    height: '1px',
+                    backgroundColor: 'rgba(0, 194, 255, 0.25)',
+                  }}
+                />
+              )}
+
+              <ul className="list-unstyled mb-0 d-flex flex-column gap-1">
+                {visibleItems.map((item) => {
+                  const ItemIcon = item.icon;
+
+                  return (
+                    <li
+                      className="sse-sidebar-nav-item position-relative"
+                      key={item.path}
+                      onMouseEnter={() => !showExpandedText && setHoveredTooltip(item.title)}
+                      onMouseLeave={() => !showExpandedText && setHoveredTooltip(null)}
+                    >
+                      <NavLink
+                        to={item.path}
+                        onClick={onClose}
+                        className={({ isActive }) =>
+                          `sse-sidebar-nav-link ${
+                            !showExpandedText ? 'justify-content-center px-0' : ''
+                          } ${isActive ? 'active' : ''}`
+                        }
+                      >
+                        <div className="sse-nav-icon">
+                          <ItemIcon size={18} strokeWidth={2.1} />
+                        </div>
+
+                        {showExpandedText && (
+                          <>
+                            <span className="sse-nav-text">{item.title}</span>
+                            <ChevronRight size={14} strokeWidth={2.4} className="sse-nav-chevron" />
+                          </>
+                        )}
+                      </NavLink>
+
+                      {/* Tooltip on Collapsed Mode */}
+                      {!showExpandedText && hoveredTooltip === item.title && (
+                        <div
+                          className="position-absolute shadow-lg px-2.5 py-1.5 rounded-2 text-white text-nowrap fw-semibold"
+                          style={{
+                            left: 'calc(100% + 14px)',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            backgroundColor: '#07152b',
+                            border: '1px solid #00c2ff',
+                            fontSize: '0.78rem',
+                            zIndex: 9999,
+                            pointerEvents: 'none',
+                            boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {item.title}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
       </div>
 
       {/* ──────────────────────────────────────────────────────────

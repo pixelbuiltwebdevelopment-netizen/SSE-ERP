@@ -52,8 +52,9 @@ const AdminLayout = () => {
     // Hidden for now:
     // if (pathname.includes('/billing/excel-import')) return 'Billing — Excel Import Center';
     // if (pathname.includes('/billing/price-lists')) return 'Billing — Price List Management';
-    if (pathname.includes('/billing/customers')) return 'Billing — Customer Directory';
+    if (pathname.includes('/billing/users') || pathname.includes('/billing/customers')) return 'Billing — Users (Customers & Buyers)';
     if (pathname.includes('/billing/quotations')) return 'Billing — Quotation Management';
+    if (pathname.includes('/billing/proforma-invoices')) return 'Billing — Proforma Invoices';
     if (pathname.includes('/billing/invoices')) return 'Billing — Invoice Management';
     if (pathname.includes('/billing/payments')) return 'Billing — Payments & Receipts';
     if (pathname.includes('/billing/reports')) return 'Billing — Commercial Reports';

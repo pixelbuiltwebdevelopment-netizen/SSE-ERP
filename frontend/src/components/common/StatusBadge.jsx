@@ -21,6 +21,7 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'completed':
     case 'on-time':
     case 'success':
+    case 'stock received':
       variant = 'success';
       break;
 
@@ -33,6 +34,7 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
     case 'half-day':
     case 'draft':
     case 'partially paid':
+    case 'partially received':
     case 'unpaid':
       variant = 'warning';
       break;
@@ -78,7 +80,12 @@ const StatusBadge = ({ status = '', size = 'md', className = '' }) => {
 
     case 'panel board':
     case 'panel board ticket':
+    case 'customer':
       variant = 'primary';
+      break;
+
+    case 'buyer':
+      variant = 'purple';
       break;
 
     case 'own':

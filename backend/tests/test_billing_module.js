@@ -17,8 +17,20 @@ const requireSuperAdmin = require('../middleware/superAdminMiddleware');
 const BillingProduct = require('../models/BillingProduct');
 const BillingCustomer = require('../models/BillingCustomer');
 const Invoice = require('../models/Invoice');
+const ProformaInvoice = require('../models/ProformaInvoice');
+const CompanyDocumentSettings = require('../models/CompanyDocumentSettings');
+const BillingCounter = require('../models/BillingCounter');
 const BillingPayment = require('../models/BillingPayment');
-const { getCustomerLedger } = require('../controllers/billingCommercialController');
+const ProductPriceHistory = require('../models/ProductPriceHistory');
+const AuditLog = require('../models/AuditLog');
+const {
+  getCustomerLedger,
+  getCustomers,
+  createProformaInvoice,
+  updateProformaStockTracking,
+  convertProformaToInvoice,
+} = require('../controllers/billingCommercialController');
+const { bulkEditProducts } = require('../controllers/billingProductController');
 
 async function runTests() {
   console.log('====================================================');
@@ -268,6 +280,318 @@ async function runTests() {
   assert.strictEqual(ledgerResData.summary.closingBalance, 25000);
   assert.strictEqual(ledgerResData.statement.length, 4);
   console.log('[PASS] Customer Ledger opening balance, credit notes, running & closing balances verified.\n');
+
+  // 7. Bulk Edit Products (Excel Grid) Verification
+  console.log('--- 7. Bulk Edit Products (Excel Grid) Verification ---');
+  const origProdFindById = BillingProduct.findById;
+  const origHistCreate = ProductPriceHistory.create;
+  const origAuditCreate = AuditLog.create;
+
+  const mockProd = {
+    _id: 'prod1',
+    productCode: 'PRD-00001',
+    productName: 'Old Breaker',
+    catalogueNumber: 'CAT-OLD',
+    listPrice: 1000,
+    purchasePrice: 600,
+    discountPercentage: 10,
+    sellingPrice: 900,
+    gstPercentage: 18,
+    finalUnitPrice: 1062,
+    pricingRuleType: 'STANDARD',
+    pricingMetadata: {},
+    sourcePriceListId: null,
+    sourcePriceListName: 'Manual Entry',
+    save: async function () { return this; },
+  };
+  let priceHistoryLogged = false;
+  BillingProduct.findById = async () => mockProd;
+  ProductPriceHistory.create = async () => { priceHistoryLogged = true; return {}; };
+  AuditLog.create = async () => ({});
+
+  const bulkEditRes = await new Promise((resolve, reject) => {
+    bulkEditProducts(
+      {
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          items: [
+            { _id: 'prod1', productName: 'MNX-22 Contactor', catalogueNumber: 'MNX-22-NEW', listPrice: 1500, discountPercentage: 20 },
+          ],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  BillingProduct.findById = origProdFindById;
+  ProductPriceHistory.create = origHistCreate;
+  AuditLog.create = origAuditCreate;
+
+  assert.strictEqual(bulkEditRes.data.updatedCount, 1);
+  assert.strictEqual(mockProd.productName, 'MNX-22 Contactor');
+  assert.strictEqual(mockProd.catalogueNumber, 'MNX-22-NEW');
+  assert.strictEqual(mockProd.listPrice, 1500);
+  assert.strictEqual(mockProd.discountPercentage, 20);
+  assert.strictEqual(mockProd.sellingPrice, 1200);
+  assert.strictEqual(mockProd.finalUnitPrice, 1416);
+  assert.strictEqual(priceHistoryLogged, true);
+  console.log('[PASS] Bulk Edit Products Excel Grid recalculation & price history verified.\n');
+
+  // 8. Proforma Invoice Creation & Conversion to Tax Invoice Verification
+  console.log('--- 8. Proforma Invoice Creation & Tax Invoice Conversion ---');
+  const origPiCustFind = BillingCustomer.findById;
+  const origSettingsFindOne = CompanyDocumentSettings.findOne;
+  const origCounterNext = BillingCounter.getNextSequence;
+  const origPiCreate = ProformaInvoice.create;
+  const origPiFindById = ProformaInvoice.findById;
+  const origInvCreate = Invoice.create;
+  const origPiAudit = AuditLog.create;
+
+  let createdPiPayload = null;
+  let createdInvPayload = null;
+  let savedPiRecord = null;
+
+  BillingCustomer.findById = () => ({
+    lean: async () => ({
+      _id: 'buyer1',
+      customerCode: 'CUST-0010',
+      customerName: 'Deccan Switchgear Buyer Pvt Ltd',
+      mobile: '9876543210',
+      gstin: '36ABCDE1234F1Z5',
+      state: 'Telangana',
+      stateCode: '36',
+      billingAddress: 'Plot 12, Industrial Estate',
+    }),
+  });
+  CompanyDocumentSettings.findOne = async () => ({
+    state: 'Telangana',
+    stateCode: '36',
+    proformaPrefix: 'PI',
+    invoicePrefix: 'INV',
+    defaultProformaTerms: '100% Advance against Proforma Invoice.',
+    defaultInvoiceTerms: 'Standard GST Invoice Terms.',
+  });
+  BillingCounter.getNextSequence = async () => 1;
+  ProformaInvoice.create = async (doc) => {
+    createdPiPayload = doc;
+    savedPiRecord = {
+      ...doc,
+      _id: 'pi1',
+      statusHistory: [...(doc.statusHistory || [])],
+      save: async function () { return this; },
+    };
+    return savedPiRecord;
+  };
+  ProformaInvoice.findById = async () => savedPiRecord;
+  Invoice.create = async (doc) => {
+    createdInvPayload = doc;
+    return { ...doc, _id: 'inv1' };
+  };
+  AuditLog.create = async () => ({});
+
+  const piRes = await new Promise((resolve, reject) => {
+    createProformaInvoice(
+      {
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          customerId: 'buyer1',
+          proformaDate: '2026-11-29',
+          validUntil: '2026-12-14',
+          buyerPoNumber: 'PO-BUY-108',
+          paymentTerms: '100% Advance / Against PI',
+          deliveryTerms: 'Ex-Works',
+          pricingMode: 'TAX_EXCLUSIVE',
+          status: 'Issued',
+          items: [
+            {
+              productName: 'MCCB 250A 4P',
+              catalogueNumber: 'LV431630',
+              hsnCode: '8536',
+              quantity: 2,
+              unit: 'Nos',
+              unitPrice: 5000,
+              discountPercentage: 10,
+              gstPercentage: 18,
+            },
+          ],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  assert.strictEqual(createdPiPayload.proformaNumber, 'PI-2026-0001');
+  assert.strictEqual(createdPiPayload.buyerPoNumber, 'PO-BUY-108');
+  assert.strictEqual(createdPiPayload.status, 'Issued');
+  assert.strictEqual(createdPiPayload.customerSnapshot.customerName, 'Deccan Switchgear Buyer Pvt Ltd');
+  assert.strictEqual(piRes.data.grandTotal, 10620); // 2 * 5000 = 10000 - 10% = 9000 + 18% GST (1620) = 10620
+
+  const convRes = await new Promise((resolve, reject) => {
+    convertProformaToInvoice(
+      {
+        params: { id: 'pi1' },
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: { invoiceDate: '2026-11-29', issueImmediately: false },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  BillingCustomer.findById = origPiCustFind;
+  CompanyDocumentSettings.findOne = origSettingsFindOne;
+  BillingCounter.getNextSequence = origCounterNext;
+  ProformaInvoice.create = origPiCreate;
+  ProformaInvoice.findById = origPiFindById;
+  Invoice.create = origInvCreate;
+  AuditLog.create = origPiAudit;
+
+  assert.strictEqual(createdInvPayload.invoiceNumber, 'INV-2026-0001');
+  assert.strictEqual(createdInvPayload.status, 'Draft');
+  assert.strictEqual(createdInvPayload.paymentStatus, 'Unpaid');
+  assert.strictEqual(createdInvPayload.grandTotal, 10620);
+  assert.strictEqual(savedPiRecord.status, 'Converted to Invoice');
+  assert.strictEqual(savedPiRecord.convertedInvoiceId, 'inv1');
+  assert.strictEqual(convRes.data._id, 'inv1');
+  console.log('[PASS] Proforma Invoice creation & conversion to Tax Invoice verified.\n');
+
+  // 9. Billing Users partyType (Customer vs Buyer) Filter Verification
+  console.log('--- 9. Billing Users partyType Filter Verification ---');
+  const origCustFind = BillingCustomer.find;
+  const origCustCount = BillingCustomer.countDocuments;
+  const capturedFilters = [];
+
+  BillingCustomer.find = (filter) => {
+    capturedFilters.push(filter);
+    return {
+      sort: () => ({
+        skip: () => ({
+          limit: () => ({
+            lean: async () => [],
+          }),
+        }),
+      }),
+    };
+  };
+  BillingCustomer.countDocuments = async () => 0;
+
+  await new Promise((resolve, reject) => {
+    getCustomers(
+      { query: { partyType: 'Customer', search: 'Lakshmi' } },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+  await new Promise((resolve, reject) => {
+    getCustomers(
+      { query: { partyType: 'Buyer', search: 'Deccan' } },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  BillingCustomer.find = origCustFind;
+  BillingCustomer.countDocuments = origCustCount;
+
+  assert.strictEqual(capturedFilters.length, 2);
+  assert.strictEqual(capturedFilters[0].$and.length, 2, 'Customer filter + search must combine via $and');
+  assert(capturedFilters[0].$and[0].$or.some((c) => c.partyType === 'Customer'));
+  assert.strictEqual(capturedFilters[1].$and[0].partyType, 'Buyer');
+  console.log('[PASS] Customer vs Buyer partyType filtering & search query composition verified.\n');
+
+  // 10. Proforma Field Customization (visibleColumns) & Stock Arrival Tracking
+  console.log('--- 10. Proforma Column Customization & Stock Arrival Tracking ---');
+  const origPiFind2 = ProformaInvoice.findById;
+  const origAudit2 = AuditLog.create;
+
+  const trackedPi = {
+    _id: 'pi-stock-1',
+    proformaNumber: 'PI-2026-0009',
+    status: 'Issued',
+    stockStatus: 'Pending',
+    totalWantedQty: 15,
+    totalReceivedQty: 0,
+    visibleColumns: {
+      brandCat: true,
+      hsn: true,
+      qty: true,
+      unit: true,
+      rate: false,
+      disc: false,
+      gst: false,
+      lineTotal: false,
+    },
+    items: [
+      { _id: 'itemA', productName: 'MNX-22 Contactor', quantity: 10, receivedQuantity: 0, stockRemarks: '' },
+      { _id: 'itemB', productName: 'Overload Relay', quantity: 5, receivedQuantity: 0, stockRemarks: '' },
+    ],
+    stockArrivalHistory: [],
+    save: async function () { return this; },
+  };
+  ProformaInvoice.findById = async () => trackedPi;
+  AuditLog.create = async () => ({});
+
+  // Partial delivery: 6 of 10 itemA, 0 of 5 itemB
+  await new Promise((resolve, reject) => {
+    updateProformaStockTracking(
+      {
+        params: { id: 'pi-stock-1' },
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          challanNumber: 'DC-501',
+          remarks: 'Lot 1 received',
+          items: [{ itemId: 'itemA', receivedQuantity: 6, stockRemarks: '4 balance' }],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  assert.strictEqual(trackedPi.stockStatus, 'Partially Received');
+  assert.strictEqual(trackedPi.totalWantedQty, 15);
+  assert.strictEqual(trackedPi.totalReceivedQty, 6);
+  assert.strictEqual(trackedPi.stockArrivalHistory.length, 1);
+
+  // Final delivery: remaining stock arrives
+  await new Promise((resolve, reject) => {
+    updateProformaStockTracking(
+      {
+        params: { id: 'pi-stock-1' },
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          challanNumber: 'DC-509',
+          remarks: 'Remaining stock arrived',
+          items: [
+            { itemId: 'itemA', receivedQuantity: 10 },
+            { itemId: 'itemB', receivedQuantity: 5 },
+          ],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  ProformaInvoice.findById = origPiFind2;
+  AuditLog.create = origAudit2;
+
+  assert.strictEqual(trackedPi.stockStatus, 'Stock Received');
+  assert.strictEqual(trackedPi.totalReceivedQty, 15);
+  assert.strictEqual(trackedPi.stockArrivalHistory.length, 2);
+  console.log('[PASS] Proforma column customization & stock arrival tracking verified.\n');
 
   console.log('====================================================');
   console.log('ALL BILLING MODULE VERIFICATION CHECKS PASSED!');

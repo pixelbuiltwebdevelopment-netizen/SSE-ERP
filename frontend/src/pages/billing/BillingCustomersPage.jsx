@@ -15,7 +15,7 @@ const BillingCustomersPage = () => {
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [customerType, setCustomerType] = useState('');
+  const [partyType, setPartyType] = useState('');
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
@@ -34,16 +34,16 @@ const BillingCustomersPage = () => {
         page,
         limit: 15,
         search: search || undefined,
-        customerType: customerType || undefined,
+        partyType: partyType || undefined,
       });
       setCustomers(res.data.customers || []);
       setPagination(res.data.pagination || { page: 1, pages: 1, total: 0 });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load customers');
+      setError(err.response?.data?.message || 'Failed to load billing users');
     } finally {
       setLoading(false);
     }
-  }, [page, search, customerType]);
+  }, [page, search, partyType]);
 
   useEffect(() => {
     fetchCustomers();
@@ -71,9 +71,10 @@ const BillingCustomersPage = () => {
         state: comp.state || '',
         pinCode: comp.pincode || '',
         customerType: 'B2B',
+        partyType: partyType === 'Buyer' ? 'Buyer' : 'Customer',
         linkedCompanyId: comp._id,
       });
-      setMsg(`Imported "${comp.company}" into Billing Customers.`);
+      setMsg(`Imported "${comp.company}" into Billing Users.`);
       setShowImportModal(false);
       fetchCustomers();
     } catch (err) {
@@ -84,9 +85,9 @@ const BillingCustomersPage = () => {
   return (
     <div className="erp-fade-in pb-4">
       <PageHeader
-        title="Billing Customers"
-        subtitle="Manage GSTIN, addresses, state codes, and commercial client contacts"
-        breadcrumbs={[{ label: 'Billing' }, { label: 'Customers' }]}
+        title="Billing Users"
+        subtitle="Manage Customers (Quotations & Tax Invoices) and Buyers (Proforma Invoices), GSTIN, and addresses"
+        breadcrumbs={[{ label: 'Billing' }, { label: 'Users' }]}
         actions={
           <div className="d-flex gap-2">
             <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={openErpCompanyImport}>
@@ -100,7 +101,7 @@ const BillingCustomersPage = () => {
                 setShowForm(true);
               }}
             >
-              <Plus size={15} /> Add Customer
+              <Plus size={15} /> Add User
             </button>
           </div>
         }
@@ -113,13 +114,13 @@ const BillingCustomersPage = () => {
 
       <div className="erp-card p-3 mb-3">
         <div className="row g-2">
-          <div className="col-md-6">
+          <div className="col-md-8">
             <div className="erp-search-group">
               <span className="erp-search-icon"><Search size={15} /></span>
               <input
                 type="text"
                 className="erp-input erp-search-input"
-                placeholder="Search by name, customer code, mobile, GSTIN, or email..."
+                placeholder="Search by name, code, mobile, GSTIN, or email..."
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -128,22 +129,18 @@ const BillingCustomersPage = () => {
               />
             </div>
           </div>
-          <div className="col-md-3">
+          <div className="col-md-4">
             <select
               className="erp-select"
-              value={customerType}
+              value={partyType}
               onChange={(e) => {
-                setCustomerType(e.target.value);
+                setPartyType(e.target.value);
                 setPage(1);
               }}
             >
-              <option value="">All Customer Types</option>
-              <option value="B2B">B2B</option>
-              <option value="B2C">B2C</option>
-              <option value="OEM">OEM</option>
-              <option value="Contractor">Contractor</option>
-              <option value="Dealer">Dealer</option>
-              <option value="Government">Government</option>
+              <option value="">All User Types (Customers &amp; Buyers)</option>
+              <option value="Customer">Customers (Qtns &amp; Invoices)</option>
+              <option value="Buyer">Buyers (Proforma Invoices)</option>
             </select>
           </div>
         </div>
@@ -151,13 +148,13 @@ const BillingCustomersPage = () => {
 
       <div className="erp-table-container">
         {loading ? (
-          <div className="p-4 text-center text-muted small">Loading customers...</div>
+          <div className="p-4 text-center text-muted small">Loading billing users...</div>
         ) : customers.length === 0 ? (
           <EmptyState
             icon={UserCheck}
-            title="No billing customers found"
-            description="Register a customer or link an existing ERP company profile."
-            actionLabel="Add Customer"
+            title="No billing users found"
+            description="Register a Customer or Buyer, or link an existing ERP company profile."
+            actionLabel="Add User"
             onAction={() => {
               setEditingCustomer(null);
               setShowForm(true);
@@ -169,11 +166,11 @@ const BillingCustomersPage = () => {
               <thead>
                 <tr>
                   <th>Code</th>
-                  <th>Customer / Company</th>
+                  <th>User / Company</th>
+                  <th>User Type</th>
                   <th>Contact</th>
                   <th>GSTIN / PAN</th>
                   <th>State (Code)</th>
-                  <th>Type</th>
                   <th>Status</th>
                   <th className="text-end">Actions</th>
                 </tr>
@@ -188,6 +185,9 @@ const BillingCustomersPage = () => {
                         {c.billingAddress || '—'}
                       </small>
                     </td>
+                    <td>
+                      <StatusBadge status={c.partyType || 'Customer'} size="sm" />
+                    </td>
                     <td className="small">
                       <div>{c.contactPerson || '—'}</div>
                       <div className="text-muted">{c.mobile} {c.email ? `• ${c.email}` : ''}</div>
@@ -197,14 +197,13 @@ const BillingCustomersPage = () => {
                       {c.pan && <small className="text-muted">PAN: {c.pan}</small>}
                     </td>
                     <td className="small">{c.state ? `${c.state} (${c.stateCode || '—'})` : '—'}</td>
-                    <td><StatusBadge status={c.customerType} size="sm" /></td>
                     <td><StatusBadge status={c.isActive ? 'Active' : 'Inactive'} size="sm" /></td>
                     <td className="text-end">
                       <div className="d-inline-flex gap-1">
                         <Link
                           to={`/billing/reports?customerId=${c._id}`}
                           className="erp-btn erp-btn-secondary erp-btn-sm"
-                          title="View Customer Ledger Statement"
+                          title="View User Ledger Statement"
                         >
                           <BookOpen size={13} /> Ledger
                         </Link>
@@ -236,8 +235,9 @@ const BillingCustomersPage = () => {
         show={showForm}
         onClose={() => setShowForm(false)}
         initialCustomer={editingCustomer}
+        defaultPartyType={partyType === 'Buyer' ? 'Buyer' : 'Customer'}
         onSaved={() => {
-          setMsg('Customer saved successfully.');
+          setMsg('Billing user saved successfully.');
           fetchCustomers();
         }}
       />
@@ -245,7 +245,7 @@ const BillingCustomersPage = () => {
       <Modal
         show={showImportModal}
         onClose={() => setShowImportModal(false)}
-        title="Link Existing ERP Company as Billing Customer"
+        title="Link Existing ERP Company as Billing User"
         icon={Building2}
         size="lg"
       >

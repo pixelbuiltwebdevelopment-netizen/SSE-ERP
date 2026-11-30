@@ -100,6 +100,17 @@ const BillingQuotationsPage = () => {
     }
   };
 
+  const handleConvertToProforma = async (q) => {
+    if (!window.confirm(`Convert accepted quotation ${q.quotationNumber} into a Proforma Invoice?`)) return;
+    try {
+      const res = await billingApi.convertQuotationToProforma(q._id, { issueImmediately: false });
+      setMsg(`${res.message}. You can review and issue it from the Proforma Invoices tab.`);
+      fetchQuotations();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to convert quotation to Proforma Invoice');
+    }
+  };
+
   return (
     <div className="erp-fade-in pb-4">
       <PageHeader
@@ -246,9 +257,14 @@ const BillingQuotationsPage = () => {
                           </>
                         )}
                         {q.status === 'Accepted' && (
-                          <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => handleConvertToInvoice(q)}>
-                            <ArrowRightCircle size={13} /> Convert to Invoice
-                          </button>
+                          <>
+                            <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={() => handleConvertToProforma(q)} title="Convert to Proforma Invoice">
+                              <ArrowRightCircle size={13} /> Convert to PI
+                            </button>
+                            <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => handleConvertToInvoice(q)}>
+                              <ArrowRightCircle size={13} /> Convert to Invoice
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

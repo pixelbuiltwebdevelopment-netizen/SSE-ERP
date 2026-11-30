@@ -12,7 +12,7 @@ import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { formatINR, formatShortDate } from './components/BillingNavTabs';
+import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
 
 const MAPPING_FIELDS = [
   { key: 'productName', label: 'Product Name / Particulars' },
@@ -415,20 +415,21 @@ const BillingExcelImportPage = () => {
                       <div className="col-md-1">
                         <label className="erp-label">GST %</label>
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           className="erp-input"
                           value={sheetConfigs[activeSheet.worksheetName]?.defaultGstPercentage ?? 18}
-                          onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { defaultGstPercentage: Number(e.target.value) })}
+                          onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { defaultGstPercentage: sanitizeNumericInput(e.target.value) })}
                         />
                       </div>
                       <div className="col-md-2">
                         <label className="erp-label">Cable Addl. %</label>
                         <input
-                          type="number"
-                          step="0.1"
+                          type="text"
+                          inputMode="decimal"
                           className="erp-input"
                           value={sheetConfigs[activeSheet.worksheetName]?.cableAdditionalChargePct ?? 0}
-                          onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { cableAdditionalChargePct: Number(e.target.value) })}
+                          onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { cableAdditionalChargePct: sanitizeNumericInput(e.target.value) })}
                         />
                       </div>
                     </div>
@@ -440,11 +441,11 @@ const BillingExcelImportPage = () => {
                           <div className="col-md-2">
                             <label className="erp-label">Header Row # (0-idx)</label>
                             <input
-                              type="number"
-                              min="0"
+                              type="text"
+                              inputMode="numeric"
                               className="erp-input"
                               value={sheetConfigs[activeSheet.worksheetName]?.headerRowIndex ?? activeSheet.headerRowIndex}
-                              onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { headerRowIndex: Number(e.target.value) })}
+                              onChange={(e) => updateSheetConfig(activeSheet.worksheetName, { headerRowIndex: sanitizeNumericInput(e.target.value, { allowDecimal: false }) })}
                             />
                           </div>
                         </div>

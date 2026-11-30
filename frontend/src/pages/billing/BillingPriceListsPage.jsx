@@ -5,7 +5,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import Modal from '../../components/common/Modal';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { formatINR, formatShortDate } from './components/BillingNavTabs';
+import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
 
 const BillingPriceListsPage = () => {
   const [priceLists, setPriceLists] = useState([]);
@@ -276,15 +276,15 @@ const BillingPriceListsPage = () => {
                 </div>
                 <div className="col-md-2">
                   <label className="erp-label">List Price</label>
-                  <input type="number" step="0.01" className="erp-input" value={itemForm.listPrice} onChange={(e) => setItemForm({ ...itemForm, listPrice: e.target.value })} required />
+                  <input type="text" inputMode="decimal" className="erp-input" value={itemForm.listPrice} onChange={(e) => setItemForm({ ...itemForm, listPrice: sanitizeNumericInput(e.target.value) })} required />
                 </div>
                 <div className="col-md-2">
                   <label className="erp-label">Disc %</label>
-                  <input type="number" step="0.01" className="erp-input" value={itemForm.discountPercentage} onChange={(e) => setItemForm({ ...itemForm, discountPercentage: e.target.value })} />
+                  <input type="text" inputMode="decimal" className="erp-input" value={itemForm.discountPercentage} onChange={(e) => setItemForm({ ...itemForm, discountPercentage: sanitizeNumericInput(e.target.value) })} />
                 </div>
                 <div className="col-md-2">
                   <label className="erp-label">GST %</label>
-                  <input type="number" step="0.01" className="erp-input" value={itemForm.gstPercentage} onChange={(e) => setItemForm({ ...itemForm, gstPercentage: e.target.value })} />
+                  <input type="text" inputMode="decimal" className="erp-input" value={itemForm.gstPercentage} onChange={(e) => setItemForm({ ...itemForm, gstPercentage: sanitizeNumericInput(e.target.value) })} />
                 </div>
                 <div className="col-md-2">
                   <button type="submit" className="erp-btn erp-btn-primary w-100">Save Price</button>

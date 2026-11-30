@@ -15,6 +15,7 @@ const {
   updateProduct,
   deleteOrDeactivateProduct,
   bulkUpdateProductPrices,
+  bulkEditProducts,
   exportProductsExcel,
   uploadProductImage,
   getPriceLists,
@@ -40,6 +41,15 @@ const {
   updateQuotationStatus,
   duplicateQuotation,
   convertQuotationToInvoice,
+  convertQuotationToProforma,
+  getProformaInvoices,
+  getProformaInvoiceById,
+  createProformaInvoice,
+  updateProformaInvoice,
+  updateProformaInvoiceStatus,
+  updateProformaStockTracking,
+  duplicateProformaInvoice,
+  convertProformaToInvoice,
   getInvoices,
   getInvoiceById,
   createInvoice,
@@ -99,6 +109,7 @@ router.get('/products', getProducts);
 router.get('/products/check-duplicate', checkDuplicateProduct);
 router.get('/products/export', exportProductsExcel);
 router.post('/products/bulk-price-update', bulkUpdateProductPrices);
+router.put('/products/bulk-edit', bulkEditProducts);
 router.post('/products/upload-image', imageUpload.single('file'), uploadProductImage);
 router.get('/products/:id', getProductById);
 router.post('/products', createProduct);
@@ -131,6 +142,17 @@ router.put('/quotations/:id', updateQuotation);
 router.patch('/quotations/:id/status', updateQuotationStatus);
 router.post('/quotations/:id/duplicate', duplicateQuotation);
 router.post('/quotations/:id/convert-to-invoice', convertQuotationToInvoice);
+router.post('/quotations/:id/convert-to-proforma', convertQuotationToProforma);
+
+// Proforma Invoices
+router.get('/proforma-invoices', getProformaInvoices);
+router.get('/proforma-invoices/:id', getProformaInvoiceById);
+router.post('/proforma-invoices', createProformaInvoice);
+router.put('/proforma-invoices/:id', updateProformaInvoice);
+router.patch('/proforma-invoices/:id/status', updateProformaInvoiceStatus);
+router.patch('/proforma-invoices/:id/stock-tracking', updateProformaStockTracking);
+router.post('/proforma-invoices/:id/duplicate', duplicateProformaInvoice);
+router.post('/proforma-invoices/:id/convert-to-invoice', convertProformaToInvoice);
 
 // Invoices
 router.get('/invoices', getInvoices);

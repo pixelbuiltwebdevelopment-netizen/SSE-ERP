@@ -19,8 +19,9 @@ export const BILLING_TABS = [
   // Hidden for now: Excel Import & Price Lists
   // { label: 'Excel Import', path: '/billing/excel-import', icon: FileSpreadsheet },
   // { label: 'Price Lists', path: '/billing/price-lists', icon: Tags },
-  { label: 'Customers', path: '/billing/customers', icon: UserCheck },
+  { label: 'Users', path: '/billing/users', icon: UserCheck },
   { label: 'Quotations', path: '/billing/quotations', icon: FileText },
+  { label: 'Proforma Invoices', path: '/billing/proforma-invoices', icon: FileSpreadsheet },
   { label: 'Invoices', path: '/billing/invoices', icon: FileCheck2 },
   { label: 'Payments', path: '/billing/payments', icon: CreditCard },
   { label: 'Reports', path: '/billing/reports', icon: BarChart3 },
@@ -57,6 +58,19 @@ export const INDIAN_STATES = [
 export const formatINR = (val) => {
   const n = Number(val) || 0;
   return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+export const sanitizeNumericInput = (raw, { allowDecimal = true, allowNegative = false } = {}) => {
+  let str = String(raw ?? '');
+  const isNeg = allowNegative && str.startsWith('-');
+  str = str.replace(allowDecimal ? /[^0-9.]/g : /[^0-9]/g, '');
+  if (allowDecimal) {
+    const firstDot = str.indexOf('.');
+    if (firstDot !== -1) {
+      str = str.slice(0, firstDot + 1) + str.slice(firstDot + 1).replace(/\./g, '');
+    }
+  }
+  return isNeg ? `-${str}` : str;
 };
 
 export const formatShortDate = (d) => {

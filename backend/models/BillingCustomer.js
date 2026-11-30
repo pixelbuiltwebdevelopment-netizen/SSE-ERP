@@ -76,6 +76,12 @@ const billingCustomerSchema = new mongoose.Schema(
       enum: ['B2B', 'B2C', 'OEM', 'Contractor', 'Dealer', 'Government', 'Other'],
       default: 'B2B',
     },
+    partyType: {
+      type: String,
+      enum: ['Customer', 'Buyer'],
+      default: 'Customer',
+      index: true,
+    },
     notes: {
       type: String,
       trim: true,

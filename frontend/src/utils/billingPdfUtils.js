@@ -84,7 +84,7 @@ const loadImageAsDataUrl = (url) => {
  * Returns { doc, blobUrl, fileName }.
  */
 export const buildCommercialDocumentPDF = async ({
-  type = 'QUOTATION', // 'QUOTATION' | 'INVOICE'
+  type = 'QUOTATION', // 'QUOTATION' | 'PROFORMA' | 'INVOICE'
   documentData = {},
   settings = {},
 }) => {
@@ -95,9 +95,18 @@ export const buildCommercialDocumentPDF = async ({
   const contentWidth = pageWidth - marginX * 2;
 
   const isInvoice = type === 'INVOICE';
-  const docTitle = isInvoice ? 'TAX INVOICE' : 'QUOTATION';
-  const docNumber = isInvoice ? documentData.invoiceNumber : documentData.quotationNumber;
-  const docDate = isInvoice ? documentData.invoiceDate : documentData.quotationDate;
+  const isProforma = type === 'PROFORMA';
+  const docTitle = isInvoice ? 'TAX INVOICE' : isProforma ? 'PROFORMA INVOICE' : 'QUOTATION';
+  const docNumber = isInvoice
+    ? documentData.invoiceNumber
+    : isProforma
+    ? documentData.proformaNumber
+    : documentData.quotationNumber;
+  const docDate = isInvoice
+    ? documentData.invoiceDate
+    : isProforma
+    ? documentData.proformaDate
+    : documentData.quotationDate;
   const secondaryDateLabel = isInvoice ? 'Due Date' : 'Valid Until';
   const secondaryDateVal = isInvoice ? documentData.dueDate : documentData.validUntil;
 
@@ -158,11 +167,11 @@ export const buildCommercialDocumentPDF = async ({
 
   // Document Type & Number Badge (Right side)
   doc.setFillColor(2, 132, 199); // Primary Blue
-  doc.roundedRect(pageWidth - marginX - 135, headerTop, 135, 24, 4, 4, 'F');
+  doc.roundedRect(pageWidth - marginX - 148, headerTop, 148, 24, 4, 4, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(255, 255, 255);
-  doc.text(docTitle, pageWidth - marginX - 67.5, headerTop + 16, { align: 'center' });
+  doc.text(docTitle, pageWidth - marginX - 74, headerTop + 16, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -174,11 +183,34 @@ export const buildCommercialDocumentPDF = async ({
   doc.setTextColor(71, 85, 105);
   doc.text(`Date: ${formatDate(docDate)}`, pageWidth - marginX, headerTop + 51, { align: 'right' });
   doc.text(`${secondaryDateLabel}: ${formatDate(secondaryDateVal)}`, pageWidth - marginX, headerTop + 63, { align: 'right' });
-  if (isInvoice && documentData.quotationNumber) {
+  if ((isInvoice || isProforma) && documentData.quotationNumber) {
     doc.text(`Ref Qtn: ${documentData.quotationNumber}`, pageWidth - marginX, headerTop + 75, { align: 'right' });
   }
+  if (isProforma && documentData.buyerPoNumber) {
+    doc.text(
+      `Buyer PO: ${documentData.buyerPoNumber}${documentData.buyerPoDate ? ` (${formatDate(documentData.buyerPoDate)})` : ''}`,
+      pageWidth - marginX,
+      headerTop + (documentData.quotationNumber ? 87 : 75),
+      { align: 'right' }
+    );
+  }
+  if (isProforma && documentData.stockStatus) {
+    const stockY =
+      headerTop +
+      75 +
+      (documentData.quotationNumber ? 12 : 0) +
+      (documentData.buyerPoNumber ? 12 : 0);
+    doc.text(
+      `Stock: ${documentData.stockStatus}${
+        documentData.totalWantedQty ? ` (${documentData.totalReceivedQty || 0}/${documentData.totalWantedQty})` : ''
+      }`,
+      pageWidth - marginX,
+      stockY,
+      { align: 'right' }
+    );
+  }
 
-  let cursorY = Math.max(infoY + 10, headerTop + 86);
+  let cursorY = Math.max(infoY + 10, headerTop + (isProforma ? 104 : 86));
   if (settings.headerText) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
@@ -205,8 +237,8 @@ export const buildCommercialDocumentPDF = async ({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(2, 132, 199);
-  doc.text('BILL TO / CUSTOMER DETAILS', marginX + 8, cursorY + 13);
-  doc.text('SHIP TO / PLACE OF SUPPLY', marginX + halfW + 18, cursorY + 13);
+  doc.text(isProforma ? 'BUYER / BILL TO DETAILS' : 'BILL TO / CUSTOMER DETAILS', marginX + 8, cursorY + 13);
+  doc.text(isProforma ? 'CONSIGNEE / DISPATCH & SUPPLY' : 'SHIP TO / PLACE OF SUPPLY', marginX + halfW + 18, cursorY + 13);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.2);
@@ -226,41 +258,116 @@ export const buildCommercialDocumentPDF = async ({
     .join('\n');
   doc.text(doc.splitTextToSize(billText, halfW - 16), marginX + 8, cursorY + 37);
 
-  const shipText = [
-    cust.shippingAddress || cust.billingAddress || 'Same as Billing Address',
+  const shipLines = [
+    isProforma && documentData.consigneeName ? `Consignee: ${documentData.consigneeName}` : '',
+    (isProforma && documentData.consigneeAddress) || cust.shippingAddress || cust.billingAddress || 'Same as Billing Address',
+    isProforma && documentData.consigneeGstin ? `Consignee GSTIN: ${documentData.consigneeGstin}` : '',
     `Place of Supply: ${documentData.placeOfSupplyState || cust.state || '—'}${documentData.placeOfSupplyStateCode ? ` (${documentData.placeOfSupplyStateCode})` : ''}`,
-    `Tax Regime: ${documentData.taxType === 'IGST' ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}`,
-    `Pricing Mode: ${documentData.pricingMode === 'TAX_INCLUSIVE' ? 'Tax Inclusive' : 'Tax Exclusive'}`,
+    isProforma && documentData.paymentTerms ? `Payment: ${documentData.paymentTerms}  |  Delivery: ${documentData.deliveryTerms || 'Ex-Works'}` : '',
+    !isProforma ? `Tax Regime: ${documentData.taxType === 'IGST' ? 'Inter-State (IGST)' : 'Intra-State (CGST + SGST)'}  |  ${documentData.pricingMode === 'TAX_INCLUSIVE' ? 'Tax Inclusive' : 'Tax Exclusive'}` : '',
   ]
     .filter(Boolean)
     .join('\n');
-  doc.text(doc.splitTextToSize(shipText, halfW - 16), marginX + halfW + 18, cursorY + 26);
+  doc.text(doc.splitTextToSize(shipLines, halfW - 16), marginX + halfW + 18, cursorY + 26);
 
   cursorY += 84;
 
-  // ── 3. LINE ITEMS TABLE (with repeated headers across pages) ──
+  // ── 3. LINE ITEMS TABLE (with customizable columns on Proforma & repeated headers) ──
   const items = documentData.items || [];
+  const hasItemDiscount =
+    items.some((it) => Number(it.discountPercentage || 0) > 0 || Number(it.discountAmount || 0) > 0) ||
+    Number(documentData.totalItemDiscount || 0) > 0;
+
+  const vc = (isProforma && documentData.visibleColumns) || {};
+  const showBrandCat = !isProforma || vc.brandCat !== false;
+  const showHsn = !isProforma || vc.hsn !== false;
+  const showQty = !isProforma || vc.qty !== false;
+  const showUnit = !isProforma || vc.unit !== false;
+  const showQtyUnit = showQty || showUnit;
+  const showRate = !isProforma || vc.rate !== false;
+  const showDisc = isProforma ? vc.disc === true : hasItemDiscount;
+  const showGst = !isProforma || vc.gst !== false;
+  const showTotal = !isProforma || vc.lineTotal !== false;
+  const showTaxable = showRate && showGst;
+  const hasAnyPricing = showRate || showDisc || showGst || showTotal;
+
+  const colDefs = [
+    { key: 'sno', label: 'SNO', weight: 28, halign: 'center' },
+    {
+      key: 'desc',
+      label: showBrandCat ? 'Description / Make / Cat. No.' : 'Product Description',
+      weight: 185,
+      halign: 'left',
+    },
+  ];
+  if (showHsn) colDefs.push({ key: 'hsn', label: 'HSN', weight: 46, halign: 'center' });
+  if (showQtyUnit) {
+    const qtyLabel = showQty && showUnit ? 'Qty / Unit' : showQty ? 'Wanted Qty' : 'Unit';
+    colDefs.push({ key: 'qtyUnit', label: qtyLabel, weight: 54, halign: 'center' });
+  }
+  if (showRate) colDefs.push({ key: 'rate', label: 'Rate', weight: 50, halign: 'right' });
+  if (showDisc) colDefs.push({ key: 'disc', label: 'Disc', weight: 36, halign: 'right' });
+  if (showTaxable) colDefs.push({ key: 'taxable', label: 'Taxable', weight: 54, halign: 'right' });
+  if (showGst) colDefs.push({ key: 'gst', label: 'GST', weight: 52, halign: 'right' });
+  if (showTotal) colDefs.push({ key: 'total', label: 'Total', weight: 58, halign: 'right', fontStyle: 'bold' });
+
+  const totalWeight = colDefs.reduce((s, c) => s + c.weight, 0) || 1;
+  const tableHead = [colDefs.map((c) => c.label)];
+  const tableColumnStyles = {};
+  let usedW = 0;
+  colDefs.forEach((col, idx) => {
+    let w = idx === colDefs.length - 1
+      ? Math.max(30, Number((contentWidth - usedW).toFixed(2)))
+      : Number(((col.weight / totalWeight) * contentWidth).toFixed(2));
+    usedW += w;
+    tableColumnStyles[idx] = {
+      cellWidth: w,
+      halign: col.halign,
+      ...(col.fontStyle ? { fontStyle: col.fontStyle } : {}),
+    };
+  });
+
   const tableRows = items.map((item, idx) => {
     const descParts = [item.productName];
-    if (item.catalogueNumber) descParts.push(`Cat: ${item.catalogueNumber}`);
-    if (item.brand) descParts.push(`Make: ${item.brand}`);
-    return [
-      idx + 1,
-      descParts.join('\n'),
-      item.hsnCode || '—',
-      `${item.quantity} ${item.unit || 'Nos'}`,
-      Number(item.unitPrice || 0).toFixed(2),
-      `${Number(item.discountPercentage || 0).toFixed(1)}%`,
-      Number(item.taxableAmount || 0).toFixed(2),
-      `${Number(item.gstPercentage || 0).toFixed(0)}%\n(${Number(item.gstAmount || 0).toFixed(2)})`,
-      Number(item.lineTotal || 0).toFixed(2),
-    ];
+    if (showBrandCat) {
+      if (item.catalogueNumber) descParts.push(`Cat: ${item.catalogueNumber}`);
+      if (item.brand) descParts.push(`Make: ${item.brand}`);
+    }
+    if (isProforma && Number(item.receivedQuantity || 0) > 0) {
+      descParts.push(`Stock Recd: ${item.receivedQuantity} / ${item.quantity} ${item.unit || 'Nos'}`);
+    }
+
+    return colDefs.map((col) => {
+      switch (col.key) {
+        case 'sno':
+          return idx + 1;
+        case 'desc':
+          return descParts.join('\n');
+        case 'hsn':
+          return item.hsnCode || '—';
+        case 'qtyUnit':
+          if (showQty && showUnit) return `${item.quantity} ${item.unit || 'Nos'}`;
+          return showQty ? `${item.quantity}` : `${item.unit || 'Nos'}`;
+        case 'rate':
+          return Number(item.unitPrice || 0).toFixed(2);
+        case 'disc':
+          return `${Number(item.discountPercentage || 0).toFixed(1)}%`;
+        case 'taxable':
+          return Number(item.taxableAmount || 0).toFixed(2);
+        case 'gst':
+          return `${Number(item.gstPercentage || 0).toFixed(0)}%\n(${Number(item.gstAmount || 0).toFixed(2)})`;
+        case 'total':
+          return Number(item.lineTotal || 0).toFixed(2);
+        default:
+          return '';
+      }
+    });
   });
 
   autoTable(doc, {
     startY: cursorY,
     margin: { left: marginX, right: marginX, bottom: 50 },
-    head: [['#', 'Description / Make / Cat. No.', 'HSN', 'Qty / Unit', 'Rate', 'Disc', 'Taxable', 'GST', 'Total']],
+    head: tableHead,
     body: tableRows,
     theme: 'grid',
     showHead: 'everyPage',
@@ -283,17 +390,7 @@ export const buildCommercialDocumentPDF = async ({
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    columnStyles: {
-      0: { cellWidth: 20, halign: 'center' },
-      1: { cellWidth: 168 },
-      2: { cellWidth: 44, halign: 'center' },
-      3: { cellWidth: 48, halign: 'center' },
-      4: { cellWidth: 50, halign: 'right' },
-      5: { cellWidth: 34, halign: 'right' },
-      6: { cellWidth: 54, halign: 'right' },
-      7: { cellWidth: 52, halign: 'right' },
-      8: { cellWidth: 57, halign: 'right', fontStyle: 'bold' },
-    },
+    columnStyles: tableColumnStyles,
   });
 
   let afterTableY = (doc.lastAutoTable?.finalY || cursorY + 40) + 12;
@@ -304,106 +401,151 @@ export const buildCommercialDocumentPDF = async ({
     afterTableY = 40;
   }
 
-  // ── 4. TOTALS SUMMARY & AMOUNT IN WORDS ──
+  // ── 4. TOTALS SUMMARY & AMOUNT IN WORDS (or MATERIAL REQUEST SUMMARY if pricing columns hidden) ──
   const leftBoxW = contentWidth * 0.54;
   const rightBoxX = marginX + leftBoxW + 12;
   const rightBoxW = contentWidth - leftBoxW - 12;
 
-  // Left: Amount in Words + Bank Details
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(marginX, afterTableY, leftBoxW, 108, 4, 4, 'FD');
+  let bottomY = afterTableY + 138;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(71, 85, 105);
-  doc.text('AMOUNT IN WORDS:', marginX + 8, afterTableY + 13);
+  if (isProforma && !hasAnyPricing) {
+    const wantedTotal = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+    const recTotal = items.reduce((s, it) => s + (Number(it.receivedQuantity) || 0), 0);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(15, 23, 42);
-  const wordsLines = doc.splitTextToSize(documentData.amountInWords || '', leftBoxW - 16);
-  doc.text(wordsLines, marginX + 8, afterTableY + 25);
-
-  const bank = settings.bankDetails || {};
-  if (bank.bankName || bank.accountNumber) {
-    const bankY = afterTableY + 52;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(marginX, afterTableY, leftBoxW, 84, 4, 4, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
-    doc.setTextColor(2, 132, 199);
-    doc.text('BANK DETAILS FOR PAYMENT:', marginX + 8, bankY);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.setTextColor(51, 65, 85);
-    const bankInfo = [
-      `Bank: ${bank.bankName || '—'}  |  Branch: ${bank.branch || '—'}`,
-      `A/C Name: ${bank.accountName || settings.companyLegalName || '—'}`,
-      `A/C No: ${bank.accountNumber || '—'}  |  IFSC: ${bank.ifscCode || '—'}${bank.upiId ? `  |  UPI: ${bank.upiId}` : ''}`,
-    ].join('\n');
-    doc.text(doc.splitTextToSize(bankInfo, leftBoxW - 16), marginX + 8, bankY + 11);
-  }
-
-  // Right: Tax & Grand Total Summary Box
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(rightBoxX, afterTableY, rightBoxW, 128, 4, 4, 'FD');
-
-  const summaryRows = [
-    ['Gross Subtotal', formatINR(documentData.subtotalGross)],
-    ['Item Discounts', `- ${formatINR(documentData.totalItemDiscount)}`],
-  ];
-  if (Number(documentData.additionalDiscountAmount) > 0) {
-    summaryRows.push([`Addl. Discount (${documentData.additionalDiscountPercentage}%)`, `- ${formatINR(documentData.additionalDiscountAmount)}`]);
-  }
-  summaryRows.push(['Taxable Value', formatINR(documentData.totalTaxableAmount)]);
-  if (documentData.taxType === 'IGST') {
-    summaryRows.push(['IGST', formatINR(documentData.totalIgst)]);
-  } else {
-    summaryRows.push(['CGST', formatINR(documentData.totalCgst)]);
-    summaryRows.push(['SGST', formatINR(documentData.totalSgst)]);
-  }
-  if (Number(documentData.totalAdditionalCharges) > 0) {
-    summaryRows.push(['Transport / Labour / Other', formatINR(documentData.totalAdditionalCharges)]);
-  }
-  if (Number(documentData.roundOff) !== 0) {
-    summaryRows.push(['Round Off', `${Number(documentData.roundOff) >= 0 ? '+' : ''}${Number(documentData.roundOff).toFixed(2)}`]);
-  }
-
-  let sy = afterTableY + 14;
-  summaryRows.forEach(([label, val]) => {
-    doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
-    doc.text(label, rightBoxX + 8, sy);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(val, rightBoxX + rightBoxW - 8, sy, { align: 'right' });
-    sy += 12.5;
-  });
-
-  // Grand Total Strip
-  doc.setFillColor(11, 19, 43);
-  doc.roundedRect(rightBoxX, afterTableY + 104, rightBoxW, 24, 3, 3, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text('GRAND TOTAL', rightBoxX + 8, afterTableY + 119);
-  doc.text(formatINR(documentData.grandTotal), rightBoxX + rightBoxW - 8, afterTableY + 119, { align: 'right' });
-
-  // Payment Status strip for Invoice
-  let bottomY = afterTableY + 138;
-  if (isInvoice) {
+    doc.text('PROFORMA / WANTING LIST NOTES:', marginX + 8, afterTableY + 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(51, 65, 85);
-    doc.text(
-      `Paid: ${formatINR(documentData.totalPaid)}   |   Balance Due: ${formatINR(documentData.outstandingBalance)}   |   Status: ${documentData.status}`,
-      rightBoxX + rightBoxW,
-      bottomY,
-      { align: 'right' }
-    );
-    bottomY += 12;
+    doc.setTextColor(30, 41, 59);
+    const noteTxt = documentData.notes || 'Material requisition / wanted product schedule. Track arrivals once stock reaches store.';
+    doc.text(doc.splitTextToSize(noteTxt, leftBoxW - 16), marginX + 8, afterTableY + 28);
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(rightBoxX, afterTableY, rightBoxW, 84, 4, 4, 'FD');
+    const matRows = [
+      ['Total Product Lines', `${items.length}`],
+      ['Total Wanted Qty', `${wantedTotal}`],
+      ['Stock Arrived Qty', `${recTotal}`],
+      ['Stock Status', `${documentData.stockStatus || 'Pending'}`],
+    ];
+    let sy = afterTableY + 18;
+    matRows.forEach(([label, val]) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text(label, rightBoxX + 8, sy);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(val, rightBoxX + rightBoxW - 8, sy, { align: 'right' });
+      sy += 16;
+    });
+    bottomY = afterTableY + 96;
+  } else {
+    // Left: Amount in Words + Bank Details
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(marginX, afterTableY, leftBoxW, 108, 4, 4, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text('AMOUNT IN WORDS:', marginX + 8, afterTableY + 13);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(15, 23, 42);
+    const wordsLines = doc.splitTextToSize(documentData.amountInWords || '', leftBoxW - 16);
+    doc.text(wordsLines, marginX + 8, afterTableY + 25);
+
+    const bank = settings.bankDetails || {};
+    if (bank.bankName || bank.accountNumber) {
+      const bankY = afterTableY + 52;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(2, 132, 199);
+      doc.text('BANK DETAILS FOR PAYMENT:', marginX + 8, bankY);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(51, 65, 85);
+      const bankInfo = [
+        `Bank: ${bank.bankName || '—'}  |  Branch: ${bank.branch || '—'}`,
+        `A/C Name: ${bank.accountName || settings.companyLegalName || '—'}`,
+        `A/C No: ${bank.accountNumber || '—'}  |  IFSC: ${bank.ifscCode || '—'}${bank.upiId ? `  |  UPI: ${bank.upiId}` : ''}`,
+      ].join('\n');
+      doc.text(doc.splitTextToSize(bankInfo, leftBoxW - 16), marginX + 8, bankY + 11);
+    }
+
+    // Right: Tax & Grand Total Summary Box
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(rightBoxX, afterTableY, rightBoxW, 128, 4, 4, 'FD');
+
+    const summaryRows = [
+      ['Gross Subtotal', formatINR(documentData.subtotalGross)],
+    ];
+    if (hasItemDiscount) {
+      summaryRows.push(['Item Discounts', `- ${formatINR(documentData.totalItemDiscount)}`]);
+    }
+    if (Number(documentData.additionalDiscountAmount) > 0) {
+      summaryRows.push([`Addl. Discount (${documentData.additionalDiscountPercentage}%)`, `- ${formatINR(documentData.additionalDiscountAmount)}`]);
+    }
+    summaryRows.push(['Taxable Value', formatINR(documentData.totalTaxableAmount)]);
+    if (showGst) {
+      if (documentData.taxType === 'IGST') {
+        summaryRows.push(['IGST', formatINR(documentData.totalIgst)]);
+      } else {
+        summaryRows.push(['CGST', formatINR(documentData.totalCgst)]);
+        summaryRows.push(['SGST', formatINR(documentData.totalSgst)]);
+      }
+    }
+    if (Number(documentData.totalAdditionalCharges) > 0) {
+      summaryRows.push(['Transport / Labour / Other', formatINR(documentData.totalAdditionalCharges)]);
+    }
+    if (Number(documentData.roundOff) !== 0) {
+      summaryRows.push(['Round Off', `${Number(documentData.roundOff) >= 0 ? '+' : ''}${Number(documentData.roundOff).toFixed(2)}`]);
+    }
+
+    let sy = afterTableY + 14;
+    summaryRows.forEach(([label, val]) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(label, rightBoxX + 8, sy);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(val, rightBoxX + rightBoxW - 8, sy, { align: 'right' });
+      sy += 12.5;
+    });
+
+    // Grand Total Strip
+    doc.setFillColor(11, 19, 43);
+    doc.roundedRect(rightBoxX, afterTableY + 104, rightBoxW, 24, 3, 3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('GRAND TOTAL', rightBoxX + 8, afterTableY + 119);
+    doc.text(formatINR(documentData.grandTotal), rightBoxX + rightBoxW - 8, afterTableY + 119, { align: 'right' });
+
+    // Payment Status strip for Invoice
+    if (isInvoice) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        `Paid: ${formatINR(documentData.totalPaid)}   |   Balance Due: ${formatINR(documentData.outstandingBalance)}   |   Status: ${documentData.status}`,
+        rightBoxX + rightBoxW,
+        bottomY,
+        { align: 'right' }
+      );
+      bottomY += 12;
+    }
   }
 
   // ── 5. TERMS & CONDITIONS + AUTHORIZED SIGNATORY ──
@@ -416,11 +558,14 @@ export const buildCommercialDocumentPDF = async ({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  const termsText = documentData.termsAndConditions || (isInvoice ? settings.defaultInvoiceTerms : settings.defaultQuotationTerms) || '';
+  const termsText =
+    documentData.termsAndConditions ||
+    (isInvoice ? settings.defaultInvoiceTerms : isProforma ? settings.defaultProformaTerms : settings.defaultQuotationTerms) ||
+    '';
   const termsLines = doc.splitTextToSize(termsText, contentWidth * 0.62);
   doc.text(termsLines, marginX, termsStartY + 11);
 
-  if (settings.paymentInstructions && isInvoice) {
+  if (settings.paymentInstructions && (isInvoice || isProforma)) {
     const piY = termsStartY + 14 + termsLines.length * 9.5;
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(7.3);

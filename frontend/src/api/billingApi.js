@@ -19,6 +19,7 @@ export const billingApi = {
   updateProduct: (id, data) => axiosClient.put(`/billing/products/${id}`, data).then((r) => r.data),
   deleteOrDeactivateProduct: (id) => axiosClient.delete(`/billing/products/${id}`).then((r) => r.data),
   bulkUpdatePrices: (data) => axiosClient.post('/billing/products/bulk-price-update', data).then((r) => r.data),
+  bulkEditProducts: (data) => axiosClient.put('/billing/products/bulk-edit', data).then((r) => r.data),
   exportProductsExcel: (params = {}) =>
     axiosClient.get('/billing/products/export', { params, responseType: 'blob' }),
   uploadProductImage: (file) => {
@@ -64,6 +65,21 @@ export const billingApi = {
   duplicateQuotation: (id) => axiosClient.post(`/billing/quotations/${id}/duplicate`).then((r) => r.data),
   convertQuotationToInvoice: (id, data = {}) =>
     axiosClient.post(`/billing/quotations/${id}/convert-to-invoice`, data).then((r) => r.data),
+  convertQuotationToProforma: (id, data = {}) =>
+    axiosClient.post(`/billing/quotations/${id}/convert-to-proforma`, data).then((r) => r.data),
+
+  // Proforma Invoices
+  getProformaInvoices: (params = {}) => axiosClient.get('/billing/proforma-invoices', { params }).then((r) => r.data),
+  getProformaInvoiceById: (id) => axiosClient.get(`/billing/proforma-invoices/${id}`).then((r) => r.data),
+  createProformaInvoice: (data) => axiosClient.post('/billing/proforma-invoices', data).then((r) => r.data),
+  updateProformaInvoice: (id, data) => axiosClient.put(`/billing/proforma-invoices/${id}`, data).then((r) => r.data),
+  updateProformaInvoiceStatus: (id, data) =>
+    axiosClient.patch(`/billing/proforma-invoices/${id}/status`, data).then((r) => r.data),
+  updateProformaStockTracking: (id, data) =>
+    axiosClient.patch(`/billing/proforma-invoices/${id}/stock-tracking`, data).then((r) => r.data),
+  duplicateProformaInvoice: (id) => axiosClient.post(`/billing/proforma-invoices/${id}/duplicate`).then((r) => r.data),
+  convertProformaToInvoice: (id, data = {}) =>
+    axiosClient.post(`/billing/proforma-invoices/${id}/convert-to-invoice`, data).then((r) => r.data),
 
   // Invoices
   getInvoices: (params = {}) => axiosClient.get('/billing/invoices', { params }).then((r) => r.data),

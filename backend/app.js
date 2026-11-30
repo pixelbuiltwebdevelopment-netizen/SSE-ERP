@@ -33,6 +33,7 @@ require('./models/ProductPriceHistory');
 require('./models/ExcelImportHistory');
 require('./models/BillingCustomer');
 require('./models/Quotation');
+require('./models/ProformaInvoice');
 require('./models/Invoice');
 require('./models/BillingPayment');
 require('./models/CompanyDocumentSettings');

@@ -128,6 +128,11 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
       default:
         '1. Prices quoted are ex-works unless specified.\n2. GST extra as applicable at the time of dispatch.\n3. Delivery within 2-4 weeks from receipt of confirmed PO and advance.\n4. Quotation validity is strictly as mentioned above.',
     },
+    defaultProformaTerms: {
+      type: String,
+      default:
+        '1. This is a Proforma Invoice issued for advance remittance / order confirmation and not a GST Tax Invoice.\n2. Dispatch will be scheduled upon receipt of agreed advance payment.\n3. Final Tax Invoice will be issued at the time of dispatch.',
+    },
     defaultInvoiceTerms: {
       type: String,
       default:
@@ -142,6 +147,12 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
       trim: true,
       uppercase: true,
       default: 'QTN',
+    },
+    proformaPrefix: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: 'PI',
     },
     invoicePrefix: {
       type: String,

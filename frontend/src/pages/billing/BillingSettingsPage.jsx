@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { SlidersHorizontal, Save, Upload } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { INDIAN_STATES } from './components/BillingNavTabs';
+import BillingNavTabs, { INDIAN_STATES, sanitizeNumericInput } from './components/BillingNavTabs';
 
 const BillingSettingsPage = () => {
   const [form, setForm] = useState({
@@ -34,9 +34,11 @@ const BillingSettingsPage = () => {
     headerText: '',
     footerText: '',
     defaultQuotationTerms: '',
+    defaultProformaTerms: '',
     defaultInvoiceTerms: '',
     paymentInstructions: '',
     quotationPrefix: 'QTN',
+    proformaPrefix: 'PI',
     invoicePrefix: 'INV',
     defaultGstPercentage: 18,
   });
@@ -159,7 +161,7 @@ const BillingSettingsPage = () => {
             </div>
             <div className="col-md-3">
               <label className="erp-label">Default GST %</label>
-              <input type="number" step="0.01" className="erp-input" value={form.defaultGstPercentage} onChange={(e) => setForm({ ...form, defaultGstPercentage: Number(e.target.value) })} />
+              <input type="text" inputMode="decimal" className="erp-input" value={form.defaultGstPercentage} onChange={(e) => setForm({ ...form, defaultGstPercentage: sanitizeNumericInput(e.target.value) })} />
             </div>
 
             <div className="col-md-4">
@@ -264,11 +266,15 @@ const BillingSettingsPage = () => {
               <label className="erp-label">Signatory Designation</label>
               <input type="text" className="erp-input" value={form.authorizedSignatoryDesignation} onChange={(e) => setForm({ ...form, authorizedSignatoryDesignation: e.target.value })} />
             </div>
-            <div className="col-md-3">
+            <div className="col-md-2">
               <label className="erp-label">Quotation Prefix</label>
               <input type="text" className="erp-input text-uppercase" value={form.quotationPrefix} onChange={(e) => setForm({ ...form, quotationPrefix: e.target.value.toUpperCase() })} />
             </div>
-            <div className="col-md-3">
+            <div className="col-md-2">
+              <label className="erp-label">Proforma Prefix</label>
+              <input type="text" className="erp-input text-uppercase" value={form.proformaPrefix} onChange={(e) => setForm({ ...form, proformaPrefix: e.target.value.toUpperCase() })} />
+            </div>
+            <div className="col-md-2">
               <label className="erp-label">Invoice Prefix</label>
               <input type="text" className="erp-input text-uppercase" value={form.invoicePrefix} onChange={(e) => setForm({ ...form, invoicePrefix: e.target.value.toUpperCase() })} />
             </div>
@@ -282,11 +288,15 @@ const BillingSettingsPage = () => {
               <input type="text" className="erp-input" value={form.footerText} onChange={(e) => setForm({ ...form, footerText: e.target.value })} />
             </div>
 
-            <div className="col-md-6">
+            <div className="col-md-4">
               <label className="erp-label">Default Quotation Terms &amp; Conditions</label>
               <textarea className="erp-textarea" rows={4} value={form.defaultQuotationTerms} onChange={(e) => setForm({ ...form, defaultQuotationTerms: e.target.value })} />
             </div>
-            <div className="col-md-6">
+            <div className="col-md-4">
+              <label className="erp-label">Default Proforma Invoice Terms &amp; Conditions</label>
+              <textarea className="erp-textarea" rows={4} value={form.defaultProformaTerms} onChange={(e) => setForm({ ...form, defaultProformaTerms: e.target.value })} />
+            </div>
+            <div className="col-md-4">
               <label className="erp-label">Default Invoice Terms &amp; Conditions</label>
               <textarea className="erp-textarea" rows={4} value={form.defaultInvoiceTerms} onChange={(e) => setForm({ ...form, defaultInvoiceTerms: e.target.value })} />
             </div>

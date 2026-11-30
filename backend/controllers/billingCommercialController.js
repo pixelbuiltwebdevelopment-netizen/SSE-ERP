@@ -7,6 +7,7 @@ const BillingProduct = require('../models/BillingProduct');
 const PriceList = require('../models/PriceList');
 const PriceListItem = require('../models/PriceListItem');
 const Quotation = require('../models/Quotation');
+const ProformaInvoice = require('../models/ProformaInvoice');
 const Invoice = require('../models/Invoice');
 const BillingPayment = require('../models/BillingPayment');
 const CompanyDocumentSettings = require('../models/CompanyDocumentSettings');
@@ -68,10 +69,14 @@ const resolveItemsAndPrices = async (rawItems = [], priceListId = null) => {
       ? priceMap.get(String(item.productId))
       : null;
 
-    const cataloguePrice = plEntry ? plEntry.sellingPrice : (prod ? prod.sellingPrice : Number(item.unitPrice) || 0);
+    const catalogueListPrice = plEntry ? plEntry.listPrice : (prod ? prod.listPrice : Number(item.unitPrice) || 0);
+    const catalogueSellingPrice = plEntry ? plEntry.sellingPrice : (prod ? prod.sellingPrice : Number(item.unitPrice) || 0);
     const unitPrice = item.isPriceOverridden && item.unitPrice !== undefined
       ? Number(item.unitPrice)
-      : (item.unitPrice !== undefined ? Number(item.unitPrice) : cataloguePrice);
+      : (item.unitPrice !== undefined ? Number(item.unitPrice) : catalogueListPrice);
+    const matchesCataloguePrice =
+      Math.abs(unitPrice - catalogueListPrice) <= 0.01 ||
+      Math.abs(unitPrice - catalogueSellingPrice) <= 0.01;
 
     return {
       productId: prod?._id || item.productId || null,
@@ -84,8 +89,8 @@ const resolveItemsAndPrices = async (rawItems = [], priceListId = null) => {
       quantity: Number(item.quantity) || 1,
       unit: item.unit || prod?.unit || 'Nos',
       unitPrice,
-      originalListPrice: plEntry?.listPrice ?? prod?.listPrice ?? unitPrice,
-      isPriceOverridden: Boolean(item.isPriceOverridden || (prod && Math.abs(unitPrice - cataloguePrice) > 0.01)),
+      originalListPrice: catalogueListPrice,
+      isPriceOverridden: Boolean(item.isPriceOverridden || (prod && !matchesCataloguePrice)),
       discountPercentage: Number(item.discountPercentage ?? 0),
       gstPercentage: item.gstPercentage !== undefined ? Number(item.gstPercentage) : (plEntry?.gstPercentage ?? prod?.gstPercentage ?? 18),
     };
@@ -100,22 +105,40 @@ const getCustomers = asyncHandler(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 20));
   const skip = (page - 1) * limit;
-  const { search = '', customerType = '', isActive } = req.query;
+  const { search = '', customerType = '', partyType = '', isActive } = req.query;
 
   const filter = {};
+  const andConditions = [];
   if (customerType) filter.customerType = customerType;
+  if (partyType === 'Buyer') {
+    andConditions.push({ partyType: 'Buyer' });
+  } else if (partyType === 'Customer') {
+    andConditions.push({
+      $or: [
+        { partyType: 'Customer' },
+        { partyType: { $exists: false } },
+        { partyType: null },
+      ],
+    });
+  }
   if (isActive !== undefined && isActive !== '') filter.isActive = isActive === 'true';
 
   if (search && search.trim()) {
     const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [
-      { customerCode: regex },
-      { customerName: regex },
-      { contactPerson: regex },
-      { mobile: regex },
-      { email: regex },
-      { gstin: regex },
-    ];
+    andConditions.push({
+      $or: [
+        { customerCode: regex },
+        { customerName: regex },
+        { contactPerson: regex },
+        { mobile: regex },
+        { email: regex },
+        { gstin: regex },
+      ],
+    });
+  }
+
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
   }
 
   const [customers, total] = await Promise.all([
@@ -127,7 +150,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     new ApiResponse(200, {
       customers,
       pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
-    }, 'Customers fetched successfully')
+    }, 'Billing users fetched successfully')
   );
 });
 
@@ -153,14 +176,17 @@ const createCustomer = asyncHandler(async (req, res) => {
     stateCode = '',
     pinCode = '',
     customerType = 'B2B',
+    partyType = 'Customer',
     notes = '',
     linkedCompanyId = null,
   } = req.body;
 
-  if (!customerName || !customerName.trim()) throw new ApiError(400, 'Customer name is required');
+  if (!customerName || !customerName.trim()) throw new ApiError(400, 'Name is required');
   if (!mobile || !mobile.trim()) throw new ApiError(400, 'Mobile number is required');
 
-  // Avoid duplicate customer registrations (check mobile, GSTIN, or exact name+email)
+  const resolvedPartyType = partyType === 'Buyer' ? 'Buyer' : 'Customer';
+
+  // Avoid duplicate user registrations (check mobile, GSTIN, or exact name+email)
   const dupConditions = [{ mobile: mobile.trim() }];
   if (gstin && gstin.trim()) {
     dupConditions.push({ gstin: gstin.trim().toUpperCase() });
@@ -173,7 +199,7 @@ const createCustomer = asyncHandler(async (req, res) => {
   if (existing) {
     throw new ApiError(
       409,
-      `Duplicate customer detected (${existing.customerCode}: ${existing.customerName}, Mobile: ${existing.mobile})`
+      `Duplicate billing user detected (${existing.customerCode}: ${existing.customerName}, Mobile: ${existing.mobile})`
     );
   }
 
@@ -192,6 +218,7 @@ const createCustomer = asyncHandler(async (req, res) => {
     stateCode: stateCode.trim(),
     pinCode: pinCode.trim(),
     customerType,
+    partyType: resolvedPartyType,
     notes: notes.trim(),
     linkedCompanyId: linkedCompanyId || null,
     isActive: true,
@@ -206,31 +233,35 @@ const createCustomer = asyncHandler(async (req, res) => {
     action: 'BILLING_CUSTOMER_CREATED',
     module: 'billing',
     resourceId: customer._id.toString(),
-    description: `Registered billing customer ${customer.customerCode} (${customer.customerName})`,
+    description: `Registered billing ${resolvedPartyType.toLowerCase()} ${customer.customerCode} (${customer.customerName})`,
     req,
   });
 
-  res.status(201).json(new ApiResponse(201, customer, 'Customer registered successfully'));
+  res.status(201).json(new ApiResponse(201, customer, `${resolvedPartyType} registered successfully`));
 });
 
 const updateCustomer = asyncHandler(async (req, res) => {
   const customer = await BillingCustomer.findById(req.params.id);
-  if (!customer) throw new ApiError(404, 'Customer not found');
+  if (!customer) throw new ApiError(404, 'Billing user not found');
 
   const allowed = [
     'customerName', 'contactPerson', 'mobile', 'email', 'gstin', 'pan',
     'billingAddress', 'shippingAddress', 'state', 'stateCode', 'pinCode',
-    'customerType', 'notes', 'isActive',
+    'customerType', 'partyType', 'notes', 'isActive',
   ];
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
-      customer[field] = req.body[field];
+      if (field === 'partyType') {
+        customer[field] = req.body[field] === 'Buyer' ? 'Buyer' : 'Customer';
+      } else {
+        customer[field] = req.body[field];
+      }
     }
   }
   customer.updatedBy = req.user._id;
   await customer.save();
 
-  res.status(200).json(new ApiResponse(200, customer, 'Customer updated successfully'));
+  res.status(200).json(new ApiResponse(200, customer, 'Billing user updated successfully'));
 });
 
 // ============================================================================
@@ -676,6 +707,775 @@ const convertQuotationToInvoice = asyncHandler(async (req, res) => {
   });
 
   res.status(201).json(new ApiResponse(201, invoice, `Converted to Invoice ${invoice.invoiceNumber}`));
+});
+
+/**
+ * Convert an Accepted Quotation into a Proforma Invoice
+ * POST /api/billing/quotations/:id/convert-to-proforma
+ */
+const convertQuotationToProforma = asyncHandler(async (req, res) => {
+  const quotation = await Quotation.findById(req.params.id);
+  if (!quotation) throw new ApiError(404, 'Quotation not found');
+  if (quotation.status === 'Rejected' || quotation.status === 'Expired') {
+    throw new ApiError(400, `Cannot convert a ${quotation.status} quotation to Proforma Invoice`);
+  }
+
+  const {
+    proformaDate = new Date(),
+    validUntil,
+    buyerPoNumber = '',
+    buyerPoDate = null,
+    paymentTerms = '100% Advance / Against PI',
+    deliveryTerms = 'Ex-Works',
+    issueImmediately = false,
+  } = req.body;
+
+  const settings = await getOrCreateSettings();
+  const year = new Date(proformaDate).getFullYear();
+  const prefix = `${settings.proformaPrefix || 'PI'}-${year}`;
+  const proformaNumber = await generateCode(`PI_${year}`, prefix, 4);
+  const initialStatus = issueImmediately ? 'Issued' : 'Draft';
+
+  const pi = await ProformaInvoice.create({
+    proformaNumber,
+    proformaDate: new Date(proformaDate),
+    validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
+    customerId: quotation.customerId,
+    customerSnapshot: quotation.customerSnapshot,
+    buyerPoNumber: String(buyerPoNumber || '').trim(),
+    buyerPoDate: buyerPoDate ? new Date(buyerPoDate) : null,
+    paymentTerms,
+    deliveryTerms,
+    quotationId: quotation._id,
+    quotationNumber: quotation.quotationNumber,
+    priceListId: quotation.priceListId,
+    priceListName: quotation.priceListName,
+    pricingMode: quotation.pricingMode,
+    taxType: quotation.taxType,
+    supplierState: quotation.supplierState,
+    supplierStateCode: quotation.supplierStateCode,
+    placeOfSupplyState: quotation.placeOfSupplyState,
+    placeOfSupplyStateCode: quotation.placeOfSupplyStateCode,
+    items: quotation.items.map((item) => {
+      const obj = item.toObject ? item.toObject() : { ...item };
+      delete obj._id;
+      return obj;
+    }),
+    additionalDiscountPercentage: quotation.additionalDiscountPercentage,
+    additionalDiscountAmount: quotation.additionalDiscountAmount,
+    additionalCharges: quotation.additionalCharges,
+    subtotalGross: quotation.subtotalGross,
+    totalItemDiscount: quotation.totalItemDiscount,
+    totalTaxableAmount: quotation.totalTaxableAmount,
+    totalCgst: quotation.totalCgst,
+    totalSgst: quotation.totalSgst,
+    totalIgst: quotation.totalIgst,
+    totalGst: quotation.totalGst,
+    totalAdditionalCharges: quotation.totalAdditionalCharges,
+    roundOff: quotation.roundOff,
+    grandTotal: quotation.grandTotal,
+    amountInWords: quotation.amountInWords,
+    termsAndConditions: settings.defaultProformaTerms || quotation.termsAndConditions,
+    notes: quotation.notes,
+    status: initialStatus,
+    issuedBy: issueImmediately ? req.user._id : null,
+    issuedAt: issueImmediately ? new Date() : null,
+    statusHistory: [
+      {
+        status: initialStatus,
+        changedBy: req.user._id,
+        changedByName: req.user.name,
+        remarks: `Created from Quotation ${quotation.quotationNumber}`,
+      },
+    ],
+    createdBy: req.user._id,
+    updatedBy: req.user._id,
+  });
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'QUOTATION_CONVERTED_TO_PROFORMA',
+    module: 'billing',
+    resourceId: pi._id.toString(),
+    description: `Generated Proforma Invoice ${pi.proformaNumber} from Quotation ${quotation.quotationNumber}`,
+    req,
+  });
+
+  res.status(201).json(new ApiResponse(201, pi, `Created Proforma Invoice ${pi.proformaNumber}`));
+});
+
+// ============================================================================
+// PROFORMA INVOICE MANAGEMENT (WANTING PRODUCTS / STOCK TRACKING, NON-LEDGER)
+// ============================================================================
+
+const DEFAULT_PROFORMA_COLUMNS = {
+  brandCat: true,
+  hsn: true,
+  qty: true,
+  unit: true,
+  rate: true,
+  disc: false,
+  gst: true,
+  lineTotal: true,
+};
+
+const sanitizeVisibleColumns = (cols = {}) => ({
+  brandCat: cols.brandCat !== undefined ? Boolean(cols.brandCat) : DEFAULT_PROFORMA_COLUMNS.brandCat,
+  hsn: cols.hsn !== undefined ? Boolean(cols.hsn) : DEFAULT_PROFORMA_COLUMNS.hsn,
+  qty: cols.qty !== undefined ? Boolean(cols.qty) : DEFAULT_PROFORMA_COLUMNS.qty,
+  unit: cols.unit !== undefined ? Boolean(cols.unit) : DEFAULT_PROFORMA_COLUMNS.unit,
+  rate: cols.rate !== undefined ? Boolean(cols.rate) : DEFAULT_PROFORMA_COLUMNS.rate,
+  disc: cols.disc !== undefined ? Boolean(cols.disc) : DEFAULT_PROFORMA_COLUMNS.disc,
+  gst: cols.gst !== undefined ? Boolean(cols.gst) : DEFAULT_PROFORMA_COLUMNS.gst,
+  lineTotal: cols.lineTotal !== undefined ? Boolean(cols.lineTotal) : DEFAULT_PROFORMA_COLUMNS.lineTotal,
+});
+
+const computeProformaStockSummary = (items = []) => {
+  let totalWantedQty = 0;
+  let totalReceivedQty = 0;
+  let allReceived = items.length > 0;
+  let anyReceived = false;
+
+  items.forEach((it) => {
+    const wanted = Math.max(0, Number(it.quantity) || 0);
+    const rec = Math.max(0, Number(it.receivedQuantity) || 0);
+    totalWantedQty += wanted;
+    totalReceivedQty += rec;
+    if (rec > 0) anyReceived = true;
+    if (rec < wanted) allReceived = false;
+  });
+
+  const stockStatus = !anyReceived
+    ? 'Pending'
+    : allReceived
+    ? 'Stock Received'
+    : 'Partially Received';
+
+  return {
+    totalWantedQty: Math.round((totalWantedQty + Number.EPSILON) * 1000) / 1000,
+    totalReceivedQty: Math.round((totalReceivedQty + Number.EPSILON) * 1000) / 1000,
+    stockStatus,
+  };
+};
+
+const getProformaInvoices = asyncHandler(async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const skip = (page - 1) * limit;
+  const { search = '', status = '', stockStatus = '', startDate = '', endDate = '' } = req.query;
+
+  const filter = {};
+  const andConditions = [];
+  if (status) filter.status = status;
+  if (stockStatus) {
+    if (stockStatus === 'Pending') {
+      andConditions.push({
+        $or: [{ stockStatus: 'Pending' }, { stockStatus: { $exists: false } }, { stockStatus: null }],
+      });
+    } else {
+      filter.stockStatus = stockStatus;
+    }
+  }
+  if (startDate || endDate) {
+    filter.proformaDate = {};
+    if (startDate) filter.proformaDate.$gte = new Date(startDate);
+    if (endDate) {
+      const e = new Date(endDate);
+      e.setHours(23, 59, 59, 999);
+      filter.proformaDate.$lte = e;
+    }
+  }
+  if (search && search.trim()) {
+    const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    andConditions.push({
+      $or: [
+        { proformaNumber: regex },
+        { buyerPoNumber: regex },
+        { quotationNumber: regex },
+        { 'customerSnapshot.customerName': regex },
+        { 'customerSnapshot.mobile': regex },
+        { 'customerSnapshot.gstin': regex },
+      ],
+    });
+  }
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
+  }
+
+  const [proformaInvoices, total] = await Promise.all([
+    ProformaInvoice.find(filter)
+      .populate('customerId', 'customerCode customerName mobile gstin state')
+      .populate('convertedInvoiceId', 'invoiceNumber status')
+      .sort({ proformaDate: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    ProformaInvoice.countDocuments(filter),
+  ]);
+
+  res.status(200).json(
+    new ApiResponse(200, {
+      proformaInvoices,
+      pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    }, 'Proforma Invoices fetched successfully')
+  );
+});
+
+const getProformaInvoiceById = asyncHandler(async (req, res) => {
+  const proforma = await ProformaInvoice.findById(req.params.id)
+    .populate('customerId')
+    .populate('quotationId', 'quotationNumber quotationDate')
+    .populate('convertedInvoiceId', 'invoiceNumber status grandTotal')
+    .populate('createdBy', 'name email')
+    .lean();
+
+  if (!proforma) throw new ApiError(404, 'Proforma Invoice not found');
+  res.status(200).json(new ApiResponse(200, proforma, 'Proforma Invoice details retrieved'));
+});
+
+const createProformaInvoice = asyncHandler(async (req, res) => {
+  const {
+    customerId,
+    proformaDate = new Date(),
+    validUntil,
+    priceListId = null,
+    pricingMode = 'TAX_EXCLUSIVE',
+    taxType = 'CGST_SGST',
+    items = [],
+    additionalDiscountPercentage = 0,
+    additionalCharges = {},
+    termsAndConditions,
+    notes = '',
+    status = 'Draft',
+    visibleColumns,
+    buyerPoNumber = '',
+    buyerPoDate = null,
+    paymentTerms = '100% Advance / Against PI',
+    deliveryTerms = 'Ex-Works',
+    dispatchMode = '',
+    consigneeName = '',
+    consigneeAddress = '',
+    consigneeGstin = '',
+  } = req.body;
+
+  const customer = await BillingCustomer.findById(customerId).lean();
+  if (!customer) throw new ApiError(404, 'Selected buyer/customer not found');
+
+  const settings = await getOrCreateSettings();
+  const priceList = priceListId ? await PriceList.findById(priceListId).lean() : null;
+
+  const resolvedItems = await resolveItemsAndPrices(items, priceListId);
+  const totals = calculateDocumentTotals({
+    items: resolvedItems,
+    pricingMode,
+    taxType,
+    supplierStateCode: settings.stateCode,
+    supplierState: settings.state,
+    placeOfSupplyStateCode: customer.stateCode,
+    placeOfSupplyState: customer.state,
+    additionalDiscountPercentage,
+    additionalCharges,
+  });
+
+  const normalizedItems = totals.items.map((it, idx) => ({
+    ...it,
+    receivedQuantity: Math.max(0, Number(items[idx]?.receivedQuantity) || 0),
+    stockRemarks: String(items[idx]?.stockRemarks || '').trim(),
+  }));
+  const stockSummary = computeProformaStockSummary(normalizedItems);
+
+  const year = new Date(proformaDate).getFullYear();
+  const prefix = `${settings.proformaPrefix || 'PI'}-${year}`;
+  const proformaNumber = await generateCode(`PI_${year}`, prefix, 4);
+  const piStatus = status === 'Issued' ? 'Issued' : 'Draft';
+
+  const pi = await ProformaInvoice.create({
+    proformaNumber,
+    proformaDate: new Date(proformaDate),
+    validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
+    customerId: customer._id,
+    customerSnapshot: buildCustomerSnapshot(customer),
+    buyerPoNumber: String(buyerPoNumber || '').trim(),
+    buyerPoDate: buyerPoDate ? new Date(buyerPoDate) : null,
+    paymentTerms: String(paymentTerms || '100% Advance / Against PI').trim(),
+    deliveryTerms: String(deliveryTerms || 'Ex-Works').trim(),
+    dispatchMode: String(dispatchMode || '').trim(),
+    consigneeName: String(consigneeName || '').trim(),
+    consigneeAddress: String(consigneeAddress || '').trim(),
+    consigneeGstin: String(consigneeGstin || '').trim().toUpperCase(),
+    priceListId: priceList?._id || null,
+    priceListName: priceList?.name || '',
+    pricingMode,
+    taxType: totals.taxType,
+    supplierState: settings.state,
+    supplierStateCode: settings.stateCode,
+    placeOfSupplyState: customer.state,
+    placeOfSupplyStateCode: customer.stateCode,
+    visibleColumns: sanitizeVisibleColumns(visibleColumns),
+    items: normalizedItems,
+    ...stockSummary,
+    stockSentDate: piStatus === 'Issued' ? new Date() : null,
+    additionalDiscountPercentage: totals.additionalDiscountPercentage,
+    additionalDiscountAmount: totals.additionalDiscountAmount,
+    additionalCharges: totals.additionalCharges,
+    subtotalGross: totals.subtotalGross,
+    totalItemDiscount: totals.totalItemDiscount,
+    totalTaxableAmount: totals.totalTaxableAmount,
+    totalCgst: totals.totalCgst,
+    totalSgst: totals.totalSgst,
+    totalIgst: totals.totalIgst,
+    totalGst: totals.totalGst,
+    totalAdditionalCharges: totals.totalAdditionalCharges,
+    roundOff: totals.roundOff,
+    grandTotal: totals.grandTotal,
+    amountInWords: totals.amountInWords,
+    termsAndConditions: termsAndConditions ?? settings.defaultProformaTerms,
+    notes,
+    status: piStatus,
+    issuedBy: piStatus === 'Issued' ? req.user._id : null,
+    issuedAt: piStatus === 'Issued' ? new Date() : null,
+    statusHistory: [
+      {
+        status: piStatus,
+        changedBy: req.user._id,
+        changedByName: req.user.name,
+        remarks: piStatus === 'Issued' ? 'Wanting products Proforma sent/issued' : 'Proforma Invoice drafted',
+      },
+    ],
+    createdBy: req.user._id,
+    updatedBy: req.user._id,
+  });
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'PROFORMA_INVOICE_CREATED',
+    module: 'billing',
+    resourceId: pi._id.toString(),
+    description: `Created Proforma Invoice ${pi.proformaNumber} for buyer ${customer.customerName} (${stockSummary.totalWantedQty} qty wanted)`,
+    req,
+  });
+
+  res.status(201).json(new ApiResponse(201, pi, 'Proforma Invoice created successfully'));
+});
+
+const updateProformaInvoice = asyncHandler(async (req, res) => {
+  const pi = await ProformaInvoice.findById(req.params.id);
+  if (!pi) throw new ApiError(404, 'Proforma Invoice not found');
+
+  if (pi.status === 'Converted to Invoice') {
+    throw new ApiError(400, 'Converted Proforma Invoices cannot be edited. Duplicate it to create a new revision.');
+  }
+  if (pi.status === 'Cancelled') {
+    throw new ApiError(400, 'Cancelled Proforma Invoices cannot be edited.');
+  }
+
+  const customer = req.body.customerId
+    ? await BillingCustomer.findById(req.body.customerId).lean()
+    : await BillingCustomer.findById(pi.customerId).lean();
+  if (!customer) throw new ApiError(404, 'Buyer/Customer not found');
+
+  const settings = await getOrCreateSettings();
+  const effPriceListId = req.body.priceListId !== undefined ? req.body.priceListId : pi.priceListId;
+  const priceList = effPriceListId ? await PriceList.findById(effPriceListId).lean() : null;
+
+  const incomingItems = req.body.items || pi.items;
+  const resolvedItems = await resolveItemsAndPrices(incomingItems, effPriceListId);
+  const totals = calculateDocumentTotals({
+    items: resolvedItems,
+    pricingMode: req.body.pricingMode || pi.pricingMode,
+    taxType: req.body.taxType || pi.taxType,
+    supplierStateCode: settings.stateCode,
+    supplierState: settings.state,
+    placeOfSupplyStateCode: customer.stateCode,
+    placeOfSupplyState: customer.state,
+    additionalDiscountPercentage: req.body.additionalDiscountPercentage ?? pi.additionalDiscountPercentage,
+    additionalCharges: req.body.additionalCharges ?? pi.additionalCharges,
+  });
+
+  // Preserve stock arrival tracking counts across edits
+  const prevById = new Map((pi.items || []).map((old) => [String(old._id), old]));
+  const updatedItems = totals.items.map((it, idx) => {
+    const src = incomingItems[idx] || {};
+    const prev = (src._id && prevById.get(String(src._id))) || pi.items[idx] || null;
+    return {
+      ...it,
+      receivedQuantity:
+        src.receivedQuantity !== undefined
+          ? Math.max(0, Number(src.receivedQuantity) || 0)
+          : Math.max(0, Number(prev?.receivedQuantity) || 0),
+      lastStockReceivedAt: prev?.lastStockReceivedAt || null,
+      stockRemarks: src.stockRemarks !== undefined ? String(src.stockRemarks || '').trim() : (prev?.stockRemarks || ''),
+    };
+  });
+  const stockSummary = computeProformaStockSummary(updatedItems);
+
+  pi.customerId = customer._id;
+  pi.customerSnapshot = buildCustomerSnapshot(customer);
+  if (req.body.proformaDate) pi.proformaDate = new Date(req.body.proformaDate);
+  if (req.body.validUntil) pi.validUntil = new Date(req.body.validUntil);
+  if (req.body.visibleColumns) pi.visibleColumns = sanitizeVisibleColumns(req.body.visibleColumns);
+  if (req.body.buyerPoNumber !== undefined) pi.buyerPoNumber = String(req.body.buyerPoNumber || '').trim();
+  if (req.body.buyerPoDate !== undefined) pi.buyerPoDate = req.body.buyerPoDate ? new Date(req.body.buyerPoDate) : null;
+  if (req.body.paymentTerms !== undefined) pi.paymentTerms = String(req.body.paymentTerms || '').trim();
+  if (req.body.deliveryTerms !== undefined) pi.deliveryTerms = String(req.body.deliveryTerms || '').trim();
+  if (req.body.dispatchMode !== undefined) pi.dispatchMode = String(req.body.dispatchMode || '').trim();
+  if (req.body.consigneeName !== undefined) pi.consigneeName = String(req.body.consigneeName || '').trim();
+  if (req.body.consigneeAddress !== undefined) pi.consigneeAddress = String(req.body.consigneeAddress || '').trim();
+  if (req.body.consigneeGstin !== undefined) pi.consigneeGstin = String(req.body.consigneeGstin || '').trim().toUpperCase();
+
+  pi.priceListId = priceList?._id || null;
+  pi.priceListName = priceList?.name || '';
+  pi.pricingMode = req.body.pricingMode || pi.pricingMode;
+  pi.taxType = totals.taxType;
+  pi.placeOfSupplyState = customer.state;
+  pi.placeOfSupplyStateCode = customer.stateCode;
+  pi.items = updatedItems;
+  pi.totalWantedQty = stockSummary.totalWantedQty;
+  pi.totalReceivedQty = stockSummary.totalReceivedQty;
+  pi.stockStatus = stockSummary.stockStatus;
+  pi.additionalDiscountPercentage = totals.additionalDiscountPercentage;
+  pi.additionalDiscountAmount = totals.additionalDiscountAmount;
+  pi.additionalCharges = totals.additionalCharges;
+  pi.subtotalGross = totals.subtotalGross;
+  pi.totalItemDiscount = totals.totalItemDiscount;
+  pi.totalTaxableAmount = totals.totalTaxableAmount;
+  pi.totalCgst = totals.totalCgst;
+  pi.totalSgst = totals.totalSgst;
+  pi.totalIgst = totals.totalIgst;
+  pi.totalGst = totals.totalGst;
+  pi.totalAdditionalCharges = totals.totalAdditionalCharges;
+  pi.roundOff = totals.roundOff;
+  pi.grandTotal = totals.grandTotal;
+  pi.amountInWords = totals.amountInWords;
+  if (req.body.termsAndConditions !== undefined) pi.termsAndConditions = req.body.termsAndConditions;
+  if (req.body.notes !== undefined) pi.notes = req.body.notes;
+
+  const nextStatus = req.body.status;
+  if (nextStatus && ['Draft', 'Issued', 'Approved', 'Cancelled'].includes(nextStatus) && nextStatus !== pi.status) {
+    pi.status = nextStatus;
+    if (nextStatus === 'Issued') {
+      if (!pi.issuedAt) {
+        pi.issuedBy = req.user._id;
+        pi.issuedAt = new Date();
+      }
+      if (!pi.stockSentDate) pi.stockSentDate = new Date();
+    }
+    pi.statusHistory.push({
+      status: nextStatus,
+      changedBy: req.user._id,
+      changedByName: req.user.name,
+      remarks: 'Updated Proforma Invoice',
+    });
+  }
+  pi.updatedBy = req.user._id;
+  await pi.save();
+
+  res.status(200).json(new ApiResponse(200, pi, 'Proforma Invoice updated successfully'));
+});
+
+const updateProformaInvoiceStatus = asyncHandler(async (req, res) => {
+  const { status, remarks = '' } = req.body;
+  if (!['Draft', 'Issued', 'Approved', 'Cancelled'].includes(status)) {
+    throw new ApiError(400, 'Invalid Proforma Invoice status');
+  }
+
+  const pi = await ProformaInvoice.findById(req.params.id);
+  if (!pi) throw new ApiError(404, 'Proforma Invoice not found');
+  if (pi.status === 'Converted to Invoice') {
+    throw new ApiError(400, 'Proforma Invoice has already been converted to a Tax Invoice');
+  }
+
+  pi.status = status;
+  if (status === 'Issued') {
+    if (!pi.issuedAt) {
+      pi.issuedBy = req.user._id;
+      pi.issuedAt = new Date();
+    }
+    if (!pi.stockSentDate) pi.stockSentDate = new Date();
+  }
+  pi.statusHistory.push({
+    status,
+    changedBy: req.user._id,
+    changedByName: req.user.name,
+    remarks: remarks || `Status changed to ${status}`,
+  });
+  pi.updatedBy = req.user._id;
+  await pi.save();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'PROFORMA_INVOICE_STATUS_UPDATED',
+    module: 'billing',
+    resourceId: pi._id.toString(),
+    description: `Changed Proforma Invoice ${pi.proformaNumber} status to ${status}`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, pi, `Proforma Invoice marked as ${status}`));
+});
+
+const updateProformaStockTracking = asyncHandler(async (req, res) => {
+  const pi = await ProformaInvoice.findById(req.params.id);
+  if (!pi) throw new ApiError(404, 'Proforma Invoice not found');
+  if (pi.status === 'Cancelled') {
+    throw new ApiError(400, 'Cannot track stock arrivals on a cancelled Proforma Invoice');
+  }
+
+  const {
+    items: updates = [],
+    challanNumber = '',
+    arrivalDate = new Date(),
+    remarks = '',
+  } = req.body;
+
+  if (!Array.isArray(updates) || updates.length === 0) {
+    throw new ApiError(400, 'Provide at least one product stock arrival update');
+  }
+
+  const parsedArrivalDate = arrivalDate ? new Date(arrivalDate) : new Date();
+  const receivedItemsLog = [];
+
+  updates.forEach((upd) => {
+    const item = upd.itemId
+      ? pi.items.find((it) => String(it._id) === String(upd.itemId))
+      : typeof upd.index === 'number'
+      ? pi.items[upd.index]
+      : null;
+
+    if (!item) return;
+
+    const prevQty = Math.max(0, Number(item.receivedQuantity) || 0);
+    let nextQty = prevQty;
+    if (upd.receivedQuantity !== undefined && upd.receivedQuantity !== null && upd.receivedQuantity !== '') {
+      nextQty = Math.max(0, Number(upd.receivedQuantity) || 0);
+    } else if (upd.addQuantity !== undefined && upd.addQuantity !== null && upd.addQuantity !== '') {
+      nextQty = Math.max(0, prevQty + (Number(upd.addQuantity) || 0));
+    }
+
+    const delta = Math.round(((nextQty - prevQty) + Number.EPSILON) * 1000) / 1000;
+    item.receivedQuantity = Math.round((nextQty + Number.EPSILON) * 1000) / 1000;
+    if (delta !== 0) {
+      item.lastStockReceivedAt = parsedArrivalDate;
+    }
+    if (upd.stockRemarks !== undefined) {
+      item.stockRemarks = String(upd.stockRemarks || '').trim();
+    }
+
+    if (delta !== 0) {
+      receivedItemsLog.push({
+        productName: item.productName,
+        previousQty: prevQty,
+        addedQty: delta,
+        newReceivedQty: item.receivedQuantity,
+        wantedQty: item.quantity,
+      });
+    }
+  });
+
+  const summary = computeProformaStockSummary(pi.items);
+  pi.totalWantedQty = summary.totalWantedQty;
+  pi.totalReceivedQty = summary.totalReceivedQty;
+  pi.stockStatus = summary.stockStatus;
+  pi.lastStockUpdatedAt = new Date();
+
+  if (receivedItemsLog.length > 0 || remarks.trim() || challanNumber.trim()) {
+    pi.stockArrivalHistory.push({
+      updatedAt: new Date(),
+      arrivalDate: parsedArrivalDate,
+      challanNumber: String(challanNumber || '').trim(),
+      remarks: String(remarks || '').trim() || `Updated stock receipt (${summary.stockStatus})`,
+      updatedBy: req.user._id,
+      updatedByName: req.user.name,
+      receivedItems: receivedItemsLog,
+    });
+  }
+
+  pi.updatedBy = req.user._id;
+  await pi.save();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'PROFORMA_STOCK_UPDATED',
+    module: 'billing',
+    resourceId: pi._id.toString(),
+    description: `Updated stock arrival for ${pi.proformaNumber}: ${summary.totalReceivedQty}/${summary.totalWantedQty} received (${summary.stockStatus})`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, pi, `Stock tracking updated (${summary.stockStatus})`));
+});
+
+const duplicateProformaInvoice = asyncHandler(async (req, res) => {
+  const source = await ProformaInvoice.findById(req.params.id).lean();
+  if (!source) throw new ApiError(404, 'Source Proforma Invoice not found');
+
+  const settings = await getOrCreateSettings();
+  const year = new Date().getFullYear();
+  const prefix = `${settings.proformaPrefix || 'PI'}-${year}`;
+  const proformaNumber = await generateCode(`PI_${year}`, prefix, 4);
+
+  const clonedItems = source.items.map(({ _id, receivedQuantity, lastStockReceivedAt, stockRemarks, ...rest }) => ({
+    ...rest,
+    receivedQuantity: 0,
+    lastStockReceivedAt: null,
+    stockRemarks: '',
+  }));
+  const stockSummary = computeProformaStockSummary(clonedItems);
+
+  const copy = await ProformaInvoice.create({
+    proformaNumber,
+    proformaDate: new Date(),
+    validUntil: new Date(Date.now() + 15 * 86400000),
+    customerId: source.customerId,
+    customerSnapshot: source.customerSnapshot,
+    buyerPoNumber: source.buyerPoNumber,
+    buyerPoDate: source.buyerPoDate,
+    paymentTerms: source.paymentTerms,
+    deliveryTerms: source.deliveryTerms,
+    dispatchMode: source.dispatchMode,
+    consigneeName: source.consigneeName,
+    consigneeAddress: source.consigneeAddress,
+    consigneeGstin: source.consigneeGstin,
+    priceListId: source.priceListId,
+    priceListName: source.priceListName,
+    pricingMode: source.pricingMode,
+    taxType: source.taxType,
+    supplierState: source.supplierState,
+    supplierStateCode: source.supplierStateCode,
+    placeOfSupplyState: source.placeOfSupplyState,
+    placeOfSupplyStateCode: source.placeOfSupplyStateCode,
+    visibleColumns: sanitizeVisibleColumns(source.visibleColumns),
+    items: clonedItems,
+    ...stockSummary,
+    additionalDiscountPercentage: source.additionalDiscountPercentage,
+    additionalDiscountAmount: source.additionalDiscountAmount,
+    additionalCharges: source.additionalCharges,
+    subtotalGross: source.subtotalGross,
+    totalItemDiscount: source.totalItemDiscount,
+    totalTaxableAmount: source.totalTaxableAmount,
+    totalCgst: source.totalCgst,
+    totalSgst: source.totalSgst,
+    totalIgst: source.totalIgst,
+    totalGst: source.totalGst,
+    totalAdditionalCharges: source.totalAdditionalCharges,
+    roundOff: source.roundOff,
+    grandTotal: source.grandTotal,
+    amountInWords: source.amountInWords,
+    termsAndConditions: source.termsAndConditions,
+    notes: source.notes,
+    status: 'Draft',
+    statusHistory: [
+      {
+        status: 'Draft',
+        changedBy: req.user._id,
+        changedByName: req.user.name,
+        remarks: `Duplicated from ${source.proformaNumber}`,
+      },
+    ],
+    createdBy: req.user._id,
+    updatedBy: req.user._id,
+  });
+
+  res.status(201).json(new ApiResponse(201, copy, `Proforma Invoice duplicated as ${copy.proformaNumber}`));
+});
+
+const convertProformaToInvoice = asyncHandler(async (req, res) => {
+  const pi = await ProformaInvoice.findById(req.params.id);
+  if (!pi) throw new ApiError(404, 'Proforma Invoice not found');
+
+  if (pi.status === 'Converted to Invoice' && pi.convertedInvoiceId) {
+    throw new ApiError(400, 'This Proforma Invoice has already been converted to a Tax Invoice');
+  }
+  if (pi.status === 'Cancelled') {
+    throw new ApiError(400, 'Cancelled Proforma Invoices cannot be converted to Tax Invoice');
+  }
+
+  const { invoiceDate = new Date(), dueDate, issueImmediately = false } = req.body;
+  const settings = await getOrCreateSettings();
+  const year = new Date(invoiceDate).getFullYear();
+  const prefix = `${settings.invoicePrefix || 'INV'}-${year}`;
+  const invoiceNumber = await generateCode(`INV_${year}`, prefix, 4);
+  const initialStatus = issueImmediately ? 'Issued' : 'Draft';
+
+  const invoice = await Invoice.create({
+    invoiceNumber,
+    invoiceDate: new Date(invoiceDate),
+    dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 86400000),
+    quotationId: pi.quotationId || null,
+    quotationNumber: pi.quotationNumber || '',
+    customerId: pi.customerId,
+    customerSnapshot: pi.customerSnapshot,
+    priceListId: pi.priceListId,
+    priceListName: pi.priceListName,
+    pricingMode: pi.pricingMode,
+    taxType: pi.taxType,
+    supplierState: pi.supplierState,
+    supplierStateCode: pi.supplierStateCode,
+    placeOfSupplyState: pi.placeOfSupplyState,
+    placeOfSupplyStateCode: pi.placeOfSupplyStateCode,
+    items: pi.items.map((item) => {
+      const obj = item.toObject ? item.toObject() : { ...item };
+      delete obj._id;
+      return obj;
+    }),
+    additionalDiscountPercentage: pi.additionalDiscountPercentage,
+    additionalDiscountAmount: pi.additionalDiscountAmount,
+    additionalCharges: pi.additionalCharges,
+    subtotalGross: pi.subtotalGross,
+    totalItemDiscount: pi.totalItemDiscount,
+    totalTaxableAmount: pi.totalTaxableAmount,
+    totalCgst: pi.totalCgst,
+    totalSgst: pi.totalSgst,
+    totalIgst: pi.totalIgst,
+    totalGst: pi.totalGst,
+    totalAdditionalCharges: pi.totalAdditionalCharges,
+    roundOff: pi.roundOff,
+    grandTotal: pi.grandTotal,
+    amountInWords: pi.amountInWords,
+    totalPaid: 0,
+    outstandingBalance: pi.grandTotal,
+    paymentStatus: 'Unpaid',
+    status: initialStatus,
+    termsAndConditions: settings.defaultInvoiceTerms || pi.termsAndConditions,
+    notes: [pi.buyerPoNumber ? `Buyer PO: ${pi.buyerPoNumber}` : '', pi.notes].filter(Boolean).join(' | '),
+    issuedBy: issueImmediately ? req.user._id : null,
+    issuedAt: issueImmediately ? new Date() : null,
+    createdBy: req.user._id,
+    updatedBy: req.user._id,
+  });
+
+  pi.status = 'Converted to Invoice';
+  pi.convertedInvoiceId = invoice._id;
+  pi.convertedInvoiceNumber = invoice.invoiceNumber;
+  pi.statusHistory.push({
+    status: 'Converted to Invoice',
+    changedBy: req.user._id,
+    changedByName: req.user.name,
+    remarks: `Converted to Tax Invoice ${invoice.invoiceNumber}`,
+  });
+  pi.updatedBy = req.user._id;
+  await pi.save();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'PROFORMA_CONVERTED_TO_INVOICE',
+    module: 'billing',
+    resourceId: invoice._id.toString(),
+    description: `Converted Proforma Invoice ${pi.proformaNumber} into Tax Invoice ${invoice.invoiceNumber}`,
+    req,
+  });
+
+  res.status(201).json(new ApiResponse(201, invoice, `Converted to Tax Invoice ${invoice.invoiceNumber}`));
 });
 
 // ============================================================================
@@ -1159,8 +1959,8 @@ const updateDocumentSettings = asyncHandler(async (req, res) => {
     'phone', 'email', 'website', 'gstin', 'cin', 'pan', 'bankDetails',
     'authorizedSignatoryName', 'authorizedSignatoryDesignation',
     'signatureUrl', 'signaturePublicId', 'headerText', 'footerText',
-    'defaultQuotationTerms', 'defaultInvoiceTerms', 'paymentInstructions',
-    'quotationPrefix', 'invoicePrefix', 'defaultGstPercentage',
+    'defaultQuotationTerms', 'defaultProformaTerms', 'defaultInvoiceTerms', 'paymentInstructions',
+    'quotationPrefix', 'proformaPrefix', 'invoicePrefix', 'defaultGstPercentage',
   ];
 
   for (const field of allowed) {
@@ -1240,6 +2040,8 @@ const getBillingDashboard = asyncHandler(async (req, res) => {
     totalQuotations,
     pendingQuotations,
     acceptedQuotations,
+    totalProformaInvoices,
+    openProformaInvoices,
     totalInvoices,
     paidInvoices,
     overdueInvoices,
@@ -1257,6 +2059,8 @@ const getBillingDashboard = asyncHandler(async (req, res) => {
     Quotation.countDocuments(dateFilterQtn),
     Quotation.countDocuments({ ...dateFilterQtn, status: { $in: ['Draft', 'Sent'] } }),
     Quotation.countDocuments({ ...dateFilterQtn, status: { $in: ['Accepted', 'Converted to Invoice'] } }),
+    ProformaInvoice.countDocuments({ status: { $ne: 'Cancelled' } }),
+    ProformaInvoice.countDocuments({ status: { $in: ['Draft', 'Issued', 'Approved'] } }),
     Invoice.countDocuments({ ...dateFilterInv, status: { $ne: 'Cancelled' } }),
     Invoice.countDocuments({ ...dateFilterInv, status: 'Paid' }),
     Invoice.countDocuments({ ...dateFilterInv, status: 'Overdue' }),
@@ -1355,6 +2159,8 @@ const getBillingDashboard = asyncHandler(async (req, res) => {
         totalQuotations,
         pendingQuotations,
         acceptedQuotations,
+        totalProformaInvoices,
+        openProformaInvoices,
         totalInvoices,
         paidInvoices,
         overdueInvoices,
@@ -1611,6 +2417,15 @@ module.exports = {
   updateQuotationStatus,
   duplicateQuotation,
   convertQuotationToInvoice,
+  convertQuotationToProforma,
+  getProformaInvoices,
+  getProformaInvoiceById,
+  createProformaInvoice,
+  updateProformaInvoice,
+  updateProformaInvoiceStatus,
+  updateProformaStockTracking,
+  duplicateProformaInvoice,
+  convertProformaToInvoice,
   getInvoices,
   getInvoiceById,
   createInvoice,

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Package,
   Plus,
@@ -8,9 +7,9 @@ import {
   Eye,
   Trash2,
   Download,
-  FileSpreadsheet,
   TrendingUp,
   AlertTriangle,
+  Table2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -18,32 +17,24 @@ import EmptyState from '../../components/common/EmptyState';
 import Pagination from '../../components/common/Pagination';
 import Modal from '../../components/common/Modal';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { formatINR, formatShortDate } from './components/BillingNavTabs';
+import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
+import BulkEditProductsModal from './components/BulkEditProductsModal';
 
 const EMPTY_PRODUCT = {
   productName: '',
-  description: '',
   categoryName: 'Switchgear',
-  subcategory: '',
   brandName: '',
   catalogueNumber: '',
   hsnCode: '',
-  unit: 'Nos',
   listPrice: 0,
   purchasePrice: 0,
   discountPercentage: 0,
   gstPercentage: 18,
-  pricingRuleType: 'STANDARD',
-  sourcePriceListId: '',
-  effectiveDate: new Date().toISOString().split('T')[0],
-  variantLabel: '',
   status: 'Active',
-  productImage: { url: '', publicId: '' },
 };
 
 const BillingProductsPage = () => {
   const [products, setProducts] = useState([]);
-  const [priceLists, setPriceLists] = useState([]);
   const [brands, setBrands] = useState([]);
   const [categories, setCategories] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
@@ -56,7 +47,6 @@ const BillingProductsPage = () => {
   const [search, setSearch] = useState('');
   const [filterBrand, setFilterBrand] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
-  const [filterPriceList, setFilterPriceList] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('desc');
@@ -77,6 +67,9 @@ const BillingProductsPage = () => {
   // Detail & History Modal
   const [detailData, setDetailData] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+
+  // Excel-style Edit All Products Modal
+  const [showExcelEditModal, setShowExcelEditModal] = useState(false);
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
@@ -145,38 +138,19 @@ const BillingProductsPage = () => {
     setEditingId(p._id);
     setForm({
       productName: p.productName || '',
-      description: p.description || '',
       categoryName: p.categoryName || 'General',
-      subcategory: p.subcategory || '',
       brandName: p.brandName || '',
       catalogueNumber: p.catalogueNumber || '',
       hsnCode: p.hsnCode || '',
-      unit: p.unit || 'Nos',
       listPrice: p.listPrice || 0,
       purchasePrice: p.purchasePrice || 0,
       discountPercentage: p.discountPercentage || 0,
       gstPercentage: p.gstPercentage ?? 18,
-      pricingRuleType: p.pricingRuleType || 'STANDARD',
-      sourcePriceListId: p.sourcePriceListId?._id || p.sourcePriceListId || '',
-      effectiveDate: p.effectiveDate ? new Date(p.effectiveDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-      variantLabel: p.variantLabel || '',
       status: p.status || 'Active',
-      productImage: p.productImage || { url: '', publicId: '' },
     });
     setDupWarnings([]);
     setConfirmDuplicate(false);
     setShowFormModal(true);
-  };
-
-  const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const res = await billingApi.uploadProductImage(file);
-      setForm((prev) => ({ ...prev, productImage: res.data }));
-    } catch (err) {
-      setError(err.response?.data?.message || 'Image upload failed');
-    }
   };
 
   const handleSaveProduct = async (e) => {
@@ -184,8 +158,14 @@ const BillingProductsPage = () => {
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, confirmDuplicate };
-      if (!payload.sourcePriceListId) delete payload.sourcePriceListId;
+      const payload = {
+        ...form,
+        listPrice: Number(form.listPrice) || 0,
+        purchasePrice: Number(form.purchasePrice) || 0,
+        discountPercentage: Number(form.discountPercentage) || 0,
+        gstPercentage: form.gstPercentage === '' ? 18 : Number(form.gstPercentage),
+        confirmDuplicate,
+      };
       if (editingId) {
         await billingApi.updateProduct(editingId, payload);
         setMsg('Product updated successfully.');
@@ -285,14 +265,16 @@ const BillingProductsPage = () => {
                 <TrendingUp size={14} /> Bulk Price Update ({selectedIds.length})
               </button>
             )}
+            <button
+              type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
+              onClick={() => setShowExcelEditModal(true)}
+            >
+              <Table2 size={14} /> Edit All Products
+            </button>
             <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={handleExportExcel}>
               <Download size={14} /> Export Excel
             </button>
-            {/* Hidden for now: Bulk Excel Import button
-            <Link to="/billing/excel-import" className="erp-btn erp-btn-secondary erp-btn-sm">
-              <FileSpreadsheet size={14} /> Bulk Import
-            </Link>
-            */}
             <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={openAddModal}>
               <Plus size={14} /> Add Product
             </button>
@@ -527,17 +509,7 @@ const BillingProductsPage = () => {
               />
             </div>
 
-            <div className="col-md-12">
-              <label className="erp-label">Description / Technical Specs</label>
-              <textarea
-                className="erp-textarea"
-                rows={2}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </div>
-
-            <div className="col-md-4">
+            <div className="col-md-3">
               <label className="erp-label">Brand / Manufacturer</label>
               <input
                 type="text"
@@ -547,7 +519,7 @@ const BillingProductsPage = () => {
                 onBlur={checkDuplicates}
               />
             </div>
-            <div className="col-md-4">
+            <div className="col-md-3">
               <label className="erp-label">Category</label>
               <input
                 type="text"
@@ -556,16 +528,6 @@ const BillingProductsPage = () => {
                 onChange={(e) => setForm({ ...form, categoryName: e.target.value })}
               />
             </div>
-            <div className="col-md-4">
-              <label className="erp-label">Subcategory</label>
-              <input
-                type="text"
-                className="erp-input"
-                value={form.subcategory}
-                onChange={(e) => setForm({ ...form, subcategory: e.target.value })}
-              />
-            </div>
-
             <div className="col-md-3">
               <label className="erp-label">HSN Code</label>
               <input
@@ -574,29 +536,6 @@ const BillingProductsPage = () => {
                 value={form.hsnCode}
                 onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
               />
-            </div>
-            <div className="col-md-3">
-              <label className="erp-label">Unit (UOM)</label>
-              <input
-                type="text"
-                className="erp-input"
-                value={form.unit}
-                onChange={(e) => setForm({ ...form, unit: e.target.value })}
-              />
-            </div>
-            <div className="col-md-3">
-              <label className="erp-label">Pricing Rule</label>
-              <select
-                className="erp-select"
-                value={form.pricingRuleType}
-                onChange={(e) => setForm({ ...form, pricingRuleType: e.target.value })}
-              >
-                <option value="STANDARD">Standard</option>
-                <option value="BOM">BOM Pricing</option>
-                <option value="CABLE">Cable Pricing</option>
-                <option value="MOTOR_DISCOUNT">Motor Discount</option>
-                <option value="QUOTATION_HP">Quotation HP</option>
-              </select>
             </div>
             <div className="col-md-3">
               <label className="erp-label">Status</label>
@@ -613,48 +552,42 @@ const BillingProductsPage = () => {
             <div className="col-md-3">
               <label className="erp-label">List Price (₹) *</label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 className="erp-input"
                 value={form.listPrice}
-                onChange={(e) => setForm({ ...form, listPrice: e.target.value })}
+                onChange={(e) => setForm({ ...form, listPrice: sanitizeNumericInput(e.target.value) })}
                 required
               />
             </div>
             <div className="col-md-3">
               <label className="erp-label">Purchase Price (₹)</label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 className="erp-input"
                 value={form.purchasePrice}
-                onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
+                onChange={(e) => setForm({ ...form, purchasePrice: sanitizeNumericInput(e.target.value) })}
               />
             </div>
             <div className="col-md-3">
               <label className="erp-label">Discount (%)</label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
+                type="text"
+                inputMode="decimal"
                 className="erp-input"
                 value={form.discountPercentage}
-                onChange={(e) => setForm({ ...form, discountPercentage: e.target.value })}
+                onChange={(e) => setForm({ ...form, discountPercentage: sanitizeNumericInput(e.target.value) })}
               />
             </div>
             <div className="col-md-3">
               <label className="erp-label">GST (%)</label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
+                type="text"
+                inputMode="decimal"
                 className="erp-input"
                 value={form.gstPercentage}
-                onChange={(e) => setForm({ ...form, gstPercentage: e.target.value })}
+                onChange={(e) => setForm({ ...form, gstPercentage: sanitizeNumericInput(e.target.value) })}
               />
             </div>
 
@@ -664,21 +597,6 @@ const BillingProductsPage = () => {
                 <span>Selling Price (Net Excl. GST): <strong>{formatINR(liveCalc.selling)}</strong></span>
                 <span className="text-primary">Final Unit Price (Incl. GST): <strong>{formatINR(liveCalc.finalUnit)}</strong></span>
               </div>
-            </div>
-
-            {/* Hidden for now: Source Price List selector */}
-            <div className="col-md-6">
-              <label className="erp-label">Effective Date</label>
-              <input
-                type="date"
-                className="erp-input"
-                value={form.effectiveDate}
-                onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
-              />
-            </div>
-            <div className="col-md-6">
-              <label className="erp-label">Product Image</label>
-              <input type="file" accept="image/*" className="form-control form-control-sm" onChange={handleImageUpload} />
             </div>
           </div>
         </form>
@@ -782,11 +700,11 @@ const BillingProductsPage = () => {
           <div className="mb-3">
             <label className="erp-label">Value</label>
             <input
-              type="number"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               className="erp-input"
               value={bulkForm.value}
-              onChange={(e) => setBulkForm({ ...bulkForm, value: e.target.value })}
+              onChange={(e) => setBulkForm({ ...bulkForm, value: sanitizeNumericInput(e.target.value, { allowNegative: true }) })}
               required
             />
           </div>
@@ -802,6 +720,17 @@ const BillingProductsPage = () => {
           </div>
         </form>
       </Modal>
+
+      <BulkEditProductsModal
+        show={showExcelEditModal}
+        onClose={() => setShowExcelEditModal(false)}
+        initialCategory={filterCategory}
+        initialBrand={filterBrand}
+        onSaved={(message) => {
+          setMsg(message);
+          fetchProducts();
+        }}
+      />
     </div>
   );
 };

@@ -80,7 +80,7 @@ const createBrand = asyncHandler(async (req, res) => {
 
 const getProducts = asyncHandler(async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const limit = Math.min(2000, Math.max(1, parseInt(req.query.limit, 10) || 20));
   const skip = (page - 1) * limit;
 
   const {
@@ -590,6 +590,96 @@ const bulkUpdateProductPrices = asyncHandler(async (req, res) => {
   });
 
   res.status(200).json(new ApiResponse(200, { updatedCount }, `Updated prices for ${updatedCount} products`));
+});
+
+/**
+ * Bulk edit product fields (Product Name, Catalogue No, List Price, Discount %) from Excel Grid View
+ * PUT /api/billing/products/bulk-edit
+ */
+const bulkEditProducts = asyncHandler(async (req, res) => {
+  const { items = [], changeReason = 'Excel Grid Bulk Edit' } = req.body;
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new ApiError(400, 'No edited product rows submitted');
+  }
+
+  let updatedCount = 0;
+  for (const row of items) {
+    if (!row._id) continue;
+    const prod = await BillingProduct.findById(row._id);
+    if (!prod) continue;
+
+    const nextName = row.productName !== undefined ? String(row.productName).trim() : prod.productName;
+    if (!nextName) {
+      throw new ApiError(400, `Product name cannot be empty (${prod.productCode})`);
+    }
+    const nextCatNo = row.catalogueNumber !== undefined ? String(row.catalogueNumber).trim() : prod.catalogueNumber;
+    const nextLp = row.listPrice !== undefined ? Number(row.listPrice) : prod.listPrice;
+    const nextDisc = row.discountPercentage !== undefined ? Number(row.discountPercentage) : prod.discountPercentage;
+
+    if (Number.isNaN(nextLp) || nextLp < 0) {
+      throw new ApiError(400, `Invalid List Price for ${prod.productCode}`);
+    }
+    if (Number.isNaN(nextDisc) || nextDisc < 0 || nextDisc > 100) {
+      throw new ApiError(400, `Invalid Discount % for ${prod.productCode}`);
+    }
+
+    const calc = calculateProductPricing({
+      pricingRuleType: prod.pricingRuleType,
+      listPrice: nextLp,
+      purchasePrice: prod.purchasePrice,
+      discountPercentage: nextDisc,
+      gstPercentage: prod.gstPercentage,
+      metadata: prod.pricingMetadata,
+    });
+
+    const priceChanged =
+      calc.listPrice !== prod.listPrice ||
+      calc.discountPercentage !== prod.discountPercentage ||
+      calc.finalUnitPrice !== prod.finalUnitPrice;
+
+    if (priceChanged) {
+      await ProductPriceHistory.create({
+        productId: prod._id,
+        priceListId: prod.sourcePriceListId,
+        priceListName: prod.sourcePriceListName,
+        previousListPrice: prod.listPrice,
+        newListPrice: calc.listPrice,
+        previousDiscountPercentage: prod.discountPercentage,
+        newDiscountPercentage: calc.discountPercentage,
+        previousSellingPrice: prod.sellingPrice,
+        newSellingPrice: calc.sellingPrice,
+        previousFinalUnitPrice: prod.finalUnitPrice,
+        newFinalUnitPrice: calc.finalUnitPrice,
+        effectiveDate: new Date(),
+        changeReason,
+        changedBy: req.user._id,
+        changedByName: req.user.name,
+      });
+    }
+
+    prod.productName = nextName;
+    prod.catalogueNumber = nextCatNo;
+    prod.listPrice = calc.listPrice;
+    prod.discountPercentage = calc.discountPercentage;
+    prod.discountAmount = calc.discountAmount;
+    prod.sellingPrice = calc.sellingPrice;
+    prod.finalUnitPrice = calc.finalUnitPrice;
+    prod.updatedBy = req.user._id;
+    await prod.save();
+    updatedCount++;
+  }
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'BILLING_PRODUCTS_BULK_EDITED',
+    module: 'billing',
+    description: `Bulk edited ${updatedCount} product(s) via Excel Grid Editor`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, { updatedCount }, `Saved changes for ${updatedCount} product(s)`));
 });
 
 const exportProductsExcel = asyncHandler(async (req, res) => {
@@ -1185,6 +1275,7 @@ module.exports = {
   updateProduct,
   deleteOrDeactivateProduct,
   bulkUpdateProductPrices,
+  bulkEditProducts,
   exportProductsExcel,
   uploadProductImage,
   getPriceLists,

@@ -40,6 +40,7 @@ import BillingProductsPage from '../pages/billing/BillingProductsPage';
 // import BillingPriceListsPage from '../pages/billing/BillingPriceListsPage';
 import BillingCustomersPage from '../pages/billing/BillingCustomersPage';
 import BillingQuotationsPage from '../pages/billing/BillingQuotationsPage';
+import BillingProformaInvoicesPage from '../pages/billing/BillingProformaInvoicesPage';
 import BillingInvoicesPage from '../pages/billing/BillingInvoicesPage';
 import BillingPaymentsPage from '../pages/billing/BillingPaymentsPage';
 import BillingReportsPage from '../pages/billing/BillingReportsPage';
@@ -165,8 +166,10 @@ const AppRoutes = () => {
             <Route path="/billing/excel-import" element={<BillingExcelImportPage />} />
             <Route path="/billing/price-lists" element={<BillingPriceListsPage />} />
             */}
+            <Route path="/billing/users" element={<BillingCustomersPage />} />
             <Route path="/billing/customers" element={<BillingCustomersPage />} />
             <Route path="/billing/quotations" element={<BillingQuotationsPage />} />
+            <Route path="/billing/proforma-invoices" element={<BillingProformaInvoicesPage />} />
             <Route path="/billing/invoices" element={<BillingInvoicesPage />} />
             <Route path="/billing/payments" element={<BillingPaymentsPage />} />
             <Route path="/billing/reports" element={<BillingReportsPage />} />

@@ -6,7 +6,7 @@ import EmptyState from '../../components/common/EmptyState';
 import Pagination from '../../components/common/Pagination';
 import Modal from '../../components/common/Modal';
 import { billingApi } from '../../api/billingApi';
-import BillingNavTabs, { formatINR, formatShortDate } from './components/BillingNavTabs';
+import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
 
 const BillingPaymentsPage = () => {
   const [payments, setPayments] = useState([]);
@@ -244,7 +244,7 @@ const BillingPaymentsPage = () => {
             </div>
             <div className="col-md-6">
               <label className="erp-label">Amount (₹) *</label>
-              <input type="number" step="0.01" min="0.01" className="erp-input" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <input type="text" inputMode="decimal" className="erp-input" value={form.amount} onChange={(e) => setForm({ ...form, amount: sanitizeNumericInput(e.target.value) })} required />
             </div>
             <div className="col-md-6">
               <label className="erp-label">Payment Date *</label>

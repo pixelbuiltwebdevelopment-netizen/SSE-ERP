@@ -16,12 +16,19 @@ const INITIAL_FORM = {
   state: 'Telangana',
   stateCode: '36',
   pinCode: '',
+  partyType: 'Customer',
   customerType: 'B2B',
   notes: '',
 };
 
-const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) => {
-  const [form, setForm] = useState(INITIAL_FORM);
+const CustomerFormModal = ({
+  show,
+  onClose,
+  onSaved,
+  initialCustomer = null,
+  defaultPartyType = 'Customer',
+}) => {
+  const [form, setForm] = useState({ ...INITIAL_FORM, partyType: defaultPartyType });
   const [sameAsBilling, setSameAsBilling] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -42,6 +49,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
           state: initialCustomer.state || 'Telangana',
           stateCode: initialCustomer.stateCode || '36',
           pinCode: initialCustomer.pinCode || '',
+          partyType: initialCustomer.partyType || 'Customer',
           customerType: initialCustomer.customerType || 'B2B',
           notes: initialCustomer.notes || '',
         });
@@ -50,11 +58,11 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
             initialCustomer.shippingAddress === initialCustomer.billingAddress
         );
       } else {
-        setForm(INITIAL_FORM);
+        setForm({ ...INITIAL_FORM, partyType: defaultPartyType === 'Buyer' ? 'Buyer' : 'Customer' });
         setSameAsBilling(true);
       }
     }
-  }, [show, initialCustomer]);
+  }, [show, initialCustomer, defaultPartyType]);
 
   const handleStateChange = (stateName) => {
     const matched = INDIAN_STATES.find((s) => s.name === stateName);
@@ -69,7 +77,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
     e.preventDefault();
     setError('');
     if (!form.customerName.trim() || !form.mobile.trim()) {
-      setError('Customer / Company Name and Mobile Number are required.');
+      setError('User / Company Name and Mobile Number are required.');
       return;
     }
 
@@ -85,7 +93,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
       if (onSaved) onSaved(res.data);
       onClose();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save customer.');
+      setError(err.response?.data?.message || 'Failed to save user.');
     } finally {
       setSaving(false);
     }
@@ -95,7 +103,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
     <Modal
       show={show}
       onClose={onClose}
-      title={initialCustomer?._id ? 'Edit Customer Profile' : 'Register New Customer'}
+      title={initialCustomer?._id ? 'Edit Billing User Profile' : 'Register New Billing User'}
       icon={UserCheck}
       size="lg"
       footer={
@@ -109,7 +117,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
             className="erp-btn erp-btn-primary erp-btn-sm"
             disabled={saving}
           >
-            {saving ? 'Saving...' : initialCustomer?._id ? 'Update Customer' : 'Save Customer'}
+            {saving ? 'Saving...' : initialCustomer?._id ? 'Update User' : `Save ${form.partyType}`}
           </button>
         </>
       }
@@ -117,8 +125,34 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
       <form id="billing-customer-form" onSubmit={handleSubmit}>
         {error && <div className="alert alert-danger small py-2 mb-3">{error}</div>}
         <div className="row g-3">
+          <div className="col-12">
+            <label className="erp-label">User Type *</label>
+            <div className="d-flex flex-wrap gap-2">
+              {[
+                { value: 'Customer', label: 'Customer', hint: 'Shown in Quotations & Tax Invoices' },
+                { value: 'Buyer', label: 'Buyer', hint: 'Shown in Proforma Invoices' },
+              ].map((opt) => {
+                const active = form.partyType === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setForm({ ...form, partyType: opt.value })}
+                    className={`btn btn-sm text-start px-3 py-2 border rounded-3 ${
+                      active ? 'btn-primary text-white border-primary' : 'btn-light text-dark'
+                    }`}
+                    style={{ minWidth: '220px' }}
+                  >
+                    <div className="fw-bold">{opt.label}</div>
+                    <div style={{ fontSize: '0.72rem', opacity: active ? 0.9 : 0.7 }}>{opt.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="col-md-6">
-            <label className="erp-label">Customer / Company Name *</label>
+            <label className="erp-label">{form.partyType} / Company Name *</label>
             <input
               type="text"
               className="erp-input"
@@ -127,23 +161,7 @@ const CustomerFormModal = ({ show, onClose, onSaved, initialCustomer = null }) =
               required
             />
           </div>
-          <div className="col-md-3">
-            <label className="erp-label">Customer Type</label>
-            <select
-              className="erp-select"
-              value={form.customerType}
-              onChange={(e) => setForm({ ...form, customerType: e.target.value })}
-            >
-              <option value="B2B">B2B</option>
-              <option value="B2C">B2C</option>
-              <option value="OEM">OEM</option>
-              <option value="Contractor">Contractor</option>
-              <option value="Dealer">Dealer</option>
-              <option value="Government">Government</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div className="col-md-3">
+          <div className="col-md-6">
             <label className="erp-label">Contact Person</label>
             <input
               type="text"

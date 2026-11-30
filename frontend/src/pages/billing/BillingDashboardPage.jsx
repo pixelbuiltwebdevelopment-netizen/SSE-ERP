@@ -173,13 +173,13 @@ const BillingDashboardPage = () => {
           <StatCard title="Total Products" value={kpis.totalProducts ?? 0} subtitle={`${kpis.activeProducts ?? 0} Active`} icon={Package} variant="primary" />
         </div>
         <div className="col-6 col-md-4 col-xl-2">
-          <StatCard title="Customers" value={kpis.totalCustomers ?? 0} subtitle="Registered clients" icon={Users} variant="purple" />
+          <StatCard title="Billing Users" value={kpis.totalCustomers ?? 0} subtitle="Customers & Buyers" icon={Users} variant="purple" />
         </div>
         <div className="col-6 col-md-4 col-xl-2">
           <StatCard title="Quotations" value={kpis.totalQuotations ?? 0} subtitle={`${kpis.pendingQuotations ?? 0} Pending`} icon={FileText} variant="warning" />
         </div>
         <div className="col-6 col-md-4 col-xl-2">
-          <StatCard title="Accepted Qtns" value={kpis.acceptedQuotations ?? 0} subtitle="Ready / Converted" icon={CheckCircle2} variant="success" />
+          <StatCard title="Proforma Inv" value={kpis.totalProformaInvoices ?? 0} subtitle={`${kpis.openProformaInvoices ?? 0} Open PI`} icon={CheckCircle2} variant="success" />
         </div>
         <div className="col-6 col-md-4 col-xl-2">
           <StatCard title="Total Invoices" value={kpis.totalInvoices ?? 0} subtitle={`${kpis.paidInvoices ?? 0} Paid`} icon={FileCheck2} variant="primary" />
