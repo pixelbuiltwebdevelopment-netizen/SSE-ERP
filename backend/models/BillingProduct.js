@@ -71,11 +71,6 @@ const billingProductSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
-    purchasePrice: {
-      type: Number,
-      min: 0,
-      default: 0,
-    },
     sellingPrice: {
       type: Number,
       min: 0,

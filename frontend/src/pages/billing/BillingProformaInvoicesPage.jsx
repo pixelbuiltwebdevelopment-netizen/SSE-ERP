@@ -351,7 +351,9 @@ const BillingProformaInvoicesPage = () => {
                         {showMoney ? (
                           <div>
                             <div className="fw-bold">{formatINR(pi.grandTotal)}</div>
-                            <small className="text-muted">Tax: {formatINR(pi.totalGst)}</small>
+                            <small className="text-muted">
+                              {pi.billType === 'WITHOUT_GST' ? 'Without GST' : `Tax: ${formatINR(pi.totalGst)}`}
+                            </small>
                           </div>
                         ) : (
                           <span className="badge bg-light text-secondary border">Wanting List</span>

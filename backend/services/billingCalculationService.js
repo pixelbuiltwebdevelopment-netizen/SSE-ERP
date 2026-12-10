@@ -94,7 +94,6 @@ const calculateProductPricing = ({
   quantity = 1,
   discountPercentage = 0,
   gstPercentage = 18,
-  purchasePrice = 0,
   pricingConfig = {},
   metadata = {},
 }) => {
@@ -138,7 +137,6 @@ const calculateProductPricing = ({
   return {
     pricingRuleType,
     listPrice: round2(lp),
-    purchasePrice: round2(Math.max(0, Number(purchasePrice) || 0)),
     discountPercentage: effDiscountPct,
     discountAmount,
     afterDiscount,

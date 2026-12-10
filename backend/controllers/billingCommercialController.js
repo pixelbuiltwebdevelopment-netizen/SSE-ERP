@@ -21,29 +21,99 @@ const generateCode = async (counterKey, prefix, pad = 4) => {
   return `${prefix}-${String(seq).padStart(pad, '0')}`;
 };
 
+const normalizeBillType = (val) => (val === 'WITHOUT_GST' ? 'WITHOUT_GST' : 'WITH_GST');
+
 const getOrCreateSettings = async () => {
   let settings = await CompanyDocumentSettings.findOne({ settingsKey: 'PRIMARY' });
   if (!settings) {
     settings = await CompanyDocumentSettings.create({ settingsKey: 'PRIMARY' });
+    return settings;
+  }
+
+  // Backfill empty company/bank/dispatch defaults on existing PRIMARY settings document
+  if (typeof settings.save === 'function') {
+    let dirty = false;
+    if (!settings.companyLegalName || settings.companyLegalName === 'Satya Sai Electricals') {
+      settings.companyLegalName = 'SRI SATYA SAI ELECTRICAL';
+      dirty = true;
+    }
+    if (!settings.logoUrl || settings.logoUrl === '/logo.png') {
+      settings.logoUrl = '/sse-logo-orange.png';
+      dirty = true;
+    }
+    const topDefaults = {
+      registeredAddress: 'Sy.No.210, Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
+      branchAddress: 'Sy.No.210 Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
+      state: 'Telangana',
+      stateCode: '36',
+      pinCode: '508207',
+      phone: '+91 7382356999, 7382357999',
+      email: 'satyasaielectricals@gmail.com',
+      gstin: '36CTTPD4652H1ZD',
+      pan: 'CTTPD4652H',
+    };
+    Object.entries(topDefaults).forEach(([k, v]) => {
+      if (!settings[k]) {
+        settings[k] = v;
+        dirty = true;
+      }
+    });
+    const bank = settings.bankDetails || {};
+    const bankDefaults = {
+      bankName: 'HDFC BANK',
+      accountName: 'SRI SATYA SAI ELECTRICAL',
+      accountNumber: '50200070191524',
+      ifscCode: 'HDFC0002081',
+      branch: 'MIRYALGUDA',
+    };
+    Object.entries(bankDefaults).forEach(([k, v]) => {
+      if (!bank[k]) {
+        bank[k] = v;
+        dirty = true;
+      }
+    });
+    settings.bankDetails = bank;
+    if (dirty) {
+      await settings.save();
+    }
   }
   return settings;
 };
 
-const buildCustomerSnapshot = (c) => ({
-  customerCode: c.customerCode || '',
-  customerName: c.customerName || '',
-  contactPerson: c.contactPerson || '',
-  mobile: c.mobile || '',
-  email: c.email || '',
-  gstin: c.gstin || '',
-  pan: c.pan || '',
-  billingAddress: c.billingAddress || '',
-  shippingAddress: c.shippingAddress || c.billingAddress || '',
-  state: c.state || '',
-  stateCode: c.stateCode || '',
-  pinCode: c.pinCode || '',
-  customerType: c.customerType || 'B2B',
-});
+const buildCustomerSnapshot = (c, overrideBillingAddress = '') => {
+  const trimmedAddr = typeof overrideBillingAddress === 'string' ? overrideBillingAddress.trim() : '';
+  const billingAddress = trimmedAddr || c.billingAddress || '';
+  return {
+    customerCode: c.customerCode || '',
+    customerName: c.customerName || '',
+    contactPerson: c.contactPerson || '',
+    mobile: c.mobile || '',
+    email: c.email || '',
+    gstin: c.gstin || '',
+    pan: c.pan || '',
+    billingAddress,
+    shippingAddress: c.shippingAddress || billingAddress || '',
+    state: c.state || '',
+    stateCode: c.stateCode || '',
+    pinCode: c.pinCode || '',
+    customerType: c.customerType || 'B2B',
+  };
+};
+
+const syncEmptyCustomerBillingAddress = async (customer, overrideBillingAddress) => {
+  const trimmed = typeof overrideBillingAddress === 'string' ? overrideBillingAddress.trim() : '';
+  if (trimmed && !customer.billingAddress && customer._id && typeof BillingCustomer.updateOne === 'function') {
+    await BillingCustomer.updateOne(
+      { _id: customer._id },
+      {
+        $set: {
+          billingAddress: trimmed,
+          ...(customer.shippingAddress ? {} : { shippingAddress: trimmed }),
+        },
+      }
+    );
+  }
+};
 
 // Helper to enrich items from catalogue & price list on backend
 const resolveItemsAndPrices = async (rawItems = [], priceListId = null) => {
@@ -335,10 +405,12 @@ const getQuotationById = asyncHandler(async (req, res) => {
 const createQuotation = asyncHandler(async (req, res) => {
   const {
     customerId,
+    customerBillingAddress = '',
     quotationDate = new Date(),
     validUntil,
     priceListId = null,
     pricingMode = 'TAX_EXCLUSIVE',
+    billType = 'WITH_GST',
     taxType = 'CGST_SGST',
     items = [],
     additionalDiscountPercentage = 0,
@@ -373,15 +445,18 @@ const createQuotation = asyncHandler(async (req, res) => {
 
   const qtnStatus = status === 'Sent' ? 'Sent' : 'Draft';
 
+  await syncEmptyCustomerBillingAddress(customer, customerBillingAddress);
+
   const quotation = await Quotation.create({
     quotationNumber,
     quotationDate: new Date(quotationDate),
     validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
     customerId: customer._id,
-    customerSnapshot: buildCustomerSnapshot(customer),
+    customerSnapshot: buildCustomerSnapshot(customer, customerBillingAddress),
     priceListId: priceList?._id || null,
     priceListName: priceList?.name || '',
     pricingMode,
+    billType: normalizeBillType(billType),
     taxType: totals.taxType,
     supplierState: settings.state,
     supplierStateCode: settings.stateCode,
@@ -443,10 +518,12 @@ const updateQuotation = asyncHandler(async (req, res) => {
 
   const {
     customerId,
+    customerBillingAddress,
     quotationDate,
     validUntil,
     priceListId,
     pricingMode,
+    billType,
     taxType,
     items,
     additionalDiscountPercentage,
@@ -478,13 +555,18 @@ const updateQuotation = asyncHandler(async (req, res) => {
     additionalCharges: additionalCharges ?? quotation.additionalCharges,
   });
 
+  await syncEmptyCustomerBillingAddress(customer, customerBillingAddress);
   quotation.customerId = customer._id;
-  quotation.customerSnapshot = buildCustomerSnapshot(customer);
+  quotation.customerSnapshot = buildCustomerSnapshot(
+    customer,
+    customerBillingAddress !== undefined ? customerBillingAddress : quotation.customerSnapshot?.billingAddress
+  );
   if (quotationDate) quotation.quotationDate = new Date(quotationDate);
   if (validUntil) quotation.validUntil = new Date(validUntil);
   quotation.priceListId = priceList?._id || null;
   quotation.priceListName = priceList?.name || '';
   quotation.pricingMode = pricingMode || quotation.pricingMode;
+  if (billType !== undefined) quotation.billType = normalizeBillType(billType);
   quotation.taxType = totals.taxType;
   quotation.placeOfSupplyState = customer.state;
   quotation.placeOfSupplyStateCode = customer.stateCode;
@@ -579,6 +661,7 @@ const duplicateQuotation = asyncHandler(async (req, res) => {
     priceListId: source.priceListId,
     priceListName: source.priceListName,
     pricingMode: source.pricingMode,
+    billType: normalizeBillType(source.billType),
     taxType: source.taxType,
     supplierState: source.supplierState,
     supplierStateCode: source.supplierStateCode,
@@ -648,6 +731,7 @@ const convertQuotationToInvoice = asyncHandler(async (req, res) => {
     priceListId: quotation.priceListId,
     priceListName: quotation.priceListName,
     pricingMode: quotation.pricingMode,
+    billType: normalizeBillType(quotation.billType),
     taxType: quotation.taxType,
     supplierState: quotation.supplierState,
     supplierStateCode: quotation.supplierStateCode,
@@ -751,6 +835,7 @@ const convertQuotationToProforma = asyncHandler(async (req, res) => {
     priceListId: quotation.priceListId,
     priceListName: quotation.priceListName,
     pricingMode: quotation.pricingMode,
+    billType: normalizeBillType(quotation.billType),
     taxType: quotation.taxType,
     supplierState: quotation.supplierState,
     supplierStateCode: quotation.supplierStateCode,
@@ -938,10 +1023,12 @@ const getProformaInvoiceById = asyncHandler(async (req, res) => {
 const createProformaInvoice = asyncHandler(async (req, res) => {
   const {
     customerId,
+    customerBillingAddress = '',
     proformaDate = new Date(),
     validUntil,
     priceListId = null,
     pricingMode = 'TAX_EXCLUSIVE',
+    billType = 'WITH_GST',
     taxType = 'CGST_SGST',
     items = [],
     additionalDiscountPercentage = 0,
@@ -991,12 +1078,14 @@ const createProformaInvoice = asyncHandler(async (req, res) => {
   const proformaNumber = await generateCode(`PI_${year}`, prefix, 4);
   const piStatus = status === 'Issued' ? 'Issued' : 'Draft';
 
+  await syncEmptyCustomerBillingAddress(customer, customerBillingAddress);
+
   const pi = await ProformaInvoice.create({
     proformaNumber,
     proformaDate: new Date(proformaDate),
     validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 15 * 86400000),
     customerId: customer._id,
-    customerSnapshot: buildCustomerSnapshot(customer),
+    customerSnapshot: buildCustomerSnapshot(customer, customerBillingAddress),
     buyerPoNumber: String(buyerPoNumber || '').trim(),
     buyerPoDate: buyerPoDate ? new Date(buyerPoDate) : null,
     paymentTerms: String(paymentTerms || '100% Advance / Against PI').trim(),
@@ -1008,6 +1097,7 @@ const createProformaInvoice = asyncHandler(async (req, res) => {
     priceListId: priceList?._id || null,
     priceListName: priceList?.name || '',
     pricingMode,
+    billType: normalizeBillType(billType),
     taxType: totals.taxType,
     supplierState: settings.state,
     supplierStateCode: settings.stateCode,
@@ -1113,8 +1203,12 @@ const updateProformaInvoice = asyncHandler(async (req, res) => {
   });
   const stockSummary = computeProformaStockSummary(updatedItems);
 
+  await syncEmptyCustomerBillingAddress(customer, req.body.customerBillingAddress);
   pi.customerId = customer._id;
-  pi.customerSnapshot = buildCustomerSnapshot(customer);
+  pi.customerSnapshot = buildCustomerSnapshot(
+    customer,
+    req.body.customerBillingAddress !== undefined ? req.body.customerBillingAddress : pi.customerSnapshot?.billingAddress
+  );
   if (req.body.proformaDate) pi.proformaDate = new Date(req.body.proformaDate);
   if (req.body.validUntil) pi.validUntil = new Date(req.body.validUntil);
   if (req.body.visibleColumns) pi.visibleColumns = sanitizeVisibleColumns(req.body.visibleColumns);
@@ -1130,6 +1224,7 @@ const updateProformaInvoice = asyncHandler(async (req, res) => {
   pi.priceListId = priceList?._id || null;
   pi.priceListName = priceList?.name || '';
   pi.pricingMode = req.body.pricingMode || pi.pricingMode;
+  if (req.body.billType !== undefined) pi.billType = normalizeBillType(req.body.billType);
   pi.taxType = totals.taxType;
   pi.placeOfSupplyState = customer.state;
   pi.placeOfSupplyStateCode = customer.stateCode;
@@ -1347,6 +1442,7 @@ const duplicateProformaInvoice = asyncHandler(async (req, res) => {
     priceListId: source.priceListId,
     priceListName: source.priceListName,
     pricingMode: source.pricingMode,
+    billType: normalizeBillType(source.billType),
     taxType: source.taxType,
     supplierState: source.supplierState,
     supplierStateCode: source.supplierStateCode,
@@ -1416,6 +1512,7 @@ const convertProformaToInvoice = asyncHandler(async (req, res) => {
     priceListId: pi.priceListId,
     priceListName: pi.priceListName,
     pricingMode: pi.pricingMode,
+    billType: normalizeBillType(pi.billType),
     taxType: pi.taxType,
     supplierState: pi.supplierState,
     supplierStateCode: pi.supplierStateCode,
@@ -1559,10 +1656,12 @@ const getInvoiceById = asyncHandler(async (req, res) => {
 const createInvoice = asyncHandler(async (req, res) => {
   const {
     customerId,
+    customerBillingAddress = '',
     invoiceDate = new Date(),
     dueDate,
     priceListId = null,
     pricingMode = 'TAX_EXCLUSIVE',
+    billType = 'WITH_GST',
     taxType = 'CGST_SGST',
     items = [],
     additionalDiscountPercentage = 0,
@@ -1597,15 +1696,18 @@ const createInvoice = asyncHandler(async (req, res) => {
 
   const initialStatus = status === 'Issued' ? 'Issued' : 'Draft';
 
+  await syncEmptyCustomerBillingAddress(customer, customerBillingAddress);
+
   const invoice = await Invoice.create({
     invoiceNumber,
     invoiceDate: new Date(invoiceDate),
     dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 86400000),
     customerId: customer._id,
-    customerSnapshot: buildCustomerSnapshot(customer),
+    customerSnapshot: buildCustomerSnapshot(customer, customerBillingAddress),
     priceListId: priceList?._id || null,
     priceListName: priceList?.name || '',
     pricingMode,
+    billType: normalizeBillType(billType),
     taxType: totals.taxType,
     supplierState: settings.state,
     supplierStateCode: settings.stateCode,
@@ -1699,11 +1801,18 @@ const updateInvoice = asyncHandler(async (req, res) => {
     });
   }
 
+  await syncEmptyCustomerBillingAddress(customer, req.body.customerBillingAddress);
   invoice.customerId = customer._id;
-  invoice.customerSnapshot = buildCustomerSnapshot(customer);
+  invoice.customerSnapshot = buildCustomerSnapshot(
+    customer,
+    req.body.customerBillingAddress !== undefined
+      ? req.body.customerBillingAddress
+      : invoice.customerSnapshot?.billingAddress
+  );
   if (req.body.invoiceDate) invoice.invoiceDate = new Date(req.body.invoiceDate);
   if (req.body.dueDate) invoice.dueDate = new Date(req.body.dueDate);
   invoice.pricingMode = req.body.pricingMode || invoice.pricingMode;
+  if (req.body.billType !== undefined) invoice.billType = normalizeBillType(req.body.billType);
   invoice.taxType = totals.taxType;
   invoice.items = totals.items;
   invoice.additionalDiscountPercentage = totals.additionalDiscountPercentage;

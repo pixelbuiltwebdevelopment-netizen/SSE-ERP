@@ -3,9 +3,8 @@ import { Plus, Trash2, Search, UserPlus, FileText, ChevronDown, X, SlidersHorizo
 import Modal from '../../../components/common/Modal';
 import { billingApi } from '../../../api/billingApi';
 import { formatINR, sanitizeNumericInput } from './BillingNavTabs';
+import { calculateLiveDocSummary } from '../../../utils/billingSummaryUtils';
 import CustomerFormModal from './CustomerFormModal';
-
-const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 
 const DEFAULT_PROFORMA_COLUMNS = {
   brandCat: true,
@@ -36,6 +35,7 @@ const CommercialDocBuilderModal = ({
   const [priceListMap, setPriceListMap] = useState(new Map());
 
   const [customerId, setCustomerId] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
   const [docDate, setDocDate] = useState(new Date().toISOString().split('T')[0]);
   const [secondaryDate, setSecondaryDate] = useState(
     new Date(Date.now() + (isInvoice ? 30 : 15) * 86400000).toISOString().split('T')[0]
@@ -53,6 +53,7 @@ const CommercialDocBuilderModal = ({
 
   const [priceListId, setPriceListId] = useState('');
   const [pricingMode, setPricingMode] = useState('TAX_EXCLUSIVE');
+  const [billType, setBillType] = useState('WITH_GST');
   const [items, setItems] = useState([]);
   const [additionalDiscountPercentage, setAdditionalDiscountPercentage] = useState(0);
   const [additionalCharges, setAdditionalCharges] = useState({
@@ -115,6 +116,11 @@ const CommercialDocBuilderModal = ({
 
         if (initialDoc) {
           setCustomerId(initialDoc.customerId?._id || initialDoc.customerId || '');
+          setBillingAddress(
+            initialDoc.customerSnapshot?.billingAddress ||
+              initialDoc.customerId?.billingAddress ||
+              ''
+          );
           const d1 = isInvoice
             ? initialDoc.invoiceDate
             : isProforma
@@ -136,6 +142,7 @@ const CommercialDocBuilderModal = ({
           );
           setPriceListId(initialDoc.priceListId?._id || initialDoc.priceListId || '');
           setPricingMode(initialDoc.pricingMode || 'TAX_EXCLUSIVE');
+          setBillType(initialDoc.billType === 'WITHOUT_GST' ? 'WITHOUT_GST' : 'WITH_GST');
           const loadedItemDisc = (initialDoc.items || []).some((it) => Number(it.discountPercentage) > 0);
           setVisibleColumns({
             ...DEFAULT_PROFORMA_COLUMNS,
@@ -172,6 +179,7 @@ const CommercialDocBuilderModal = ({
           setAmendmentReason('');
         } else {
           setCustomerId('');
+          setBillingAddress('');
           setDocDate(new Date().toISOString().split('T')[0]);
           setSecondaryDate(new Date(Date.now() + (isInvoice ? 30 : 15) * 86400000).toISOString().split('T')[0]);
           setBuyerPoNumber('');
@@ -186,6 +194,7 @@ const CommercialDocBuilderModal = ({
           setVisibleColumns(DEFAULT_PROFORMA_COLUMNS);
           setPriceListId('');
           setPricingMode('TAX_EXCLUSIVE');
+          setBillType('WITH_GST');
           setItems([]);
           setEnableItemDiscount(false);
           setAdditionalDiscountPercentage(0);
@@ -374,83 +383,31 @@ const CommercialDocBuilderModal = ({
         unit: true,
         rate: true,
         disc: enableItemDiscount,
-        gst: true,
+        gst: billType === 'WITH_GST',
         lineTotal: true,
       });
     }
   };
 
-  const hasProformaPricing = !isProforma || visibleColumns.rate || visibleColumns.disc || visibleColumns.gst || visibleColumns.lineTotal;
+  const isWithoutGst = billType === 'WITHOUT_GST';
+  const hasProformaPricing =
+    !isProforma ||
+    visibleColumns.rate ||
+    visibleColumns.disc ||
+    (!isWithoutGst && visibleColumns.gst) ||
+    visibleColumns.lineTotal;
 
   // Live preview totals (authoritative recalculation also runs on backend)
-  const totals = useMemo(() => {
-    let gross = 0;
-    let itemDisc = 0;
-    let baseTaxable = 0;
-    let totalWantedQty = 0;
-    const pre = items.map((it) => {
-      const q = Number(it.quantity) || 0;
-      totalWantedQty += q;
-      const p = Number(it.unitPrice) || 0;
-      const d = Math.max(0, Math.min(100, Number(it.discountPercentage) || 0));
-      const g = Math.max(0, Math.min(100, Number(it.gstPercentage) || 0));
-      let gAmt = 0;
-      let dAmt = 0;
-      let tAmt = 0;
-      if (pricingMode === 'TAX_INCLUSIVE') {
-        const gi = round2(q * p);
-        const di = round2((gi * d) / 100);
-        const ni = round2(gi - di);
-        tAmt = round2(ni / (1 + g / 100));
-        gAmt = round2(gi / (1 + g / 100));
-        dAmt = round2(Math.max(0, gAmt - tAmt));
-      } else {
-        gAmt = round2(q * p);
-        dAmt = round2((gAmt * d) / 100);
-        tAmt = round2(Math.max(0, gAmt - dAmt));
-      }
-      gross = round2(gross + gAmt);
-      itemDisc = round2(itemDisc + dAmt);
-      baseTaxable = round2(baseTaxable + tAmt);
-      return { ...it, g, tAmt };
-    });
-
-    const addDiscPct = Math.max(0, Math.min(100, Number(additionalDiscountPercentage) || 0));
-    const addDiscAmt = round2((baseTaxable * addDiscPct) / 100);
-    let taxable = 0;
-    let totalGst = 0;
-    pre.forEach((it) => {
-      const prop = baseTaxable > 0 ? round2((it.tAmt / baseTaxable) * addDiscAmt) : 0;
-      const netTax = round2(Math.max(0, it.tAmt - prop));
-      const gst = round2((netTax * it.g) / 100);
-      taxable = round2(taxable + netTax);
-      totalGst = round2(totalGst + gst);
-    });
-
-    const addChg = round2(
-      (Number(additionalCharges.transportation) || 0) +
-        (Number(additionalCharges.labour) || 0) +
-        (Number(additionalCharges.packaging) || 0) +
-        (Number(additionalCharges.other) || 0)
-    );
-    const chgGst = round2((addChg * (Number(additionalCharges.gstPercentage) || 0)) / 100);
-    totalGst = round2(totalGst + chgGst);
-
-    const raw = round2(taxable + totalGst + addChg);
-    const grandTotal = Math.round(raw);
-    const roundOff = round2(grandTotal - raw);
-    return {
-      gross,
-      itemDisc,
-      addDiscAmt,
-      taxable,
-      totalGst,
-      addChg,
-      roundOff,
-      grandTotal,
-      totalWantedQty: Math.round((totalWantedQty + Number.EPSILON) * 1000) / 1000,
-    };
-  }, [items, pricingMode, additionalDiscountPercentage, additionalCharges]);
+  const totals = useMemo(
+    () =>
+      calculateLiveDocSummary({
+        items,
+        pricingMode,
+        additionalDiscountPercentage,
+        additionalCharges,
+      }),
+    [items, pricingMode, additionalDiscountPercentage, additionalCharges]
+  );
 
   const handleSave = async (targetStatus) => {
     setError('');
@@ -469,11 +426,12 @@ const CommercialDocBuilderModal = ({
       const secondaryField = isInvoice ? 'dueDate' : 'validUntil';
       const payload = {
         customerId,
+        customerBillingAddress: billingAddress.trim(),
         [dateField]: docDate,
         [secondaryField]: secondaryDate,
         ...(isProforma
           ? {
-              visibleColumns,
+              visibleColumns: isWithoutGst ? { ...visibleColumns, gst: false } : visibleColumns,
               buyerPoNumber,
               buyerPoDate: buyerPoDate || null,
               paymentTerms,
@@ -486,6 +444,7 @@ const CommercialDocBuilderModal = ({
           : {}),
         priceListId: priceListId || null,
         pricingMode,
+        billType,
         taxType,
         items,
         additionalDiscountPercentage: Number(additionalDiscountPercentage) || 0,
@@ -627,6 +586,7 @@ const CommercialDocBuilderModal = ({
                     title={`Clear ${targetPartyType}`}
                     onClick={() => {
                       setCustomerId('');
+                      setBillingAddress('');
                       setPartySearch('');
                       setPartyDropdownOpen(true);
                     }}
@@ -678,6 +638,7 @@ const CommercialDocBuilderModal = ({
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setCustomerId(c._id);
+                            setBillingAddress(c.billingAddress || '');
                             setPartySearch('');
                             setPartyDropdownOpen(false);
                           }}
@@ -714,15 +675,24 @@ const CommercialDocBuilderModal = ({
             <input type="date" className="erp-input" value={secondaryDate} onChange={(e) => setSecondaryDate(e.target.value)} />
           </div>
           {/* Hidden for now: Price List selector */}
-          <div className="col-md-4">
+          <div className="col-md-2">
+            <label className="erp-label">Bill Type</label>
+            <select className="erp-select" value={billType} onChange={(e) => setBillType(e.target.value)}>
+              <option value="WITH_GST">With GST Bill</option>
+              <option value="WITHOUT_GST">Without GST Bill</option>
+            </select>
+          </div>
+          <div className="col-md-2">
             <label className="erp-label">Pricing / Tax</label>
             <select className="erp-select" value={pricingMode} onChange={(e) => setPricingMode(e.target.value)}>
               <option value="TAX_EXCLUSIVE">Tax Exclusive</option>
               <option value="TAX_INCLUSIVE">Tax Inclusive</option>
             </select>
-            <small className="text-muted d-block mt-0.5">
-              Regime: <strong>{taxType === 'IGST' ? 'IGST' : 'CGST+SGST'}</strong>
-            </small>
+            {!isWithoutGst && (
+              <small className="text-muted d-block mt-0.5">
+                Regime: <strong>{taxType === 'IGST' ? 'IGST' : 'CGST+SGST'}</strong>
+              </small>
+            )}
           </div>
         </div>
 
@@ -730,18 +700,31 @@ const CommercialDocBuilderModal = ({
         {(selectedCustomer || isProforma) && (
           <div className="p-2.5 rounded-3 bg-light border mb-3">
             {selectedCustomer ? (
-              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 small">
-                <div>
-                  <span className="fw-bold text-dark">{selectedCustomer.customerName}</span>
-                  <span className="text-muted ms-2">
+              <div className="row g-2 align-items-center small">
+                <div className="col-md-5">
+                  <div className="fw-bold text-dark">{selectedCustomer.customerName}</div>
+                  <div className="text-muted">
                     {selectedCustomer.gstin ? `GSTIN: ${selectedCustomer.gstin}` : `Unregistered ${targetPartyType}`}
-                  </span>
-                  {selectedCustomer.mobile && <span className="text-muted ms-2">• {selectedCustomer.mobile}</span>}
+                    {selectedCustomer.pan ? ` • PAN: ${selectedCustomer.pan}` : ''}
+                    {selectedCustomer.mobile ? ` • Ph: ${selectedCustomer.mobile}` : ''}
+                  </div>
+                  {(selectedCustomer.state || selectedCustomer.pinCode) && (
+                    <div className="text-muted">
+                      {[selectedCustomer.state, selectedCustomer.pinCode].filter(Boolean).join(', ')}
+                    </div>
+                  )}
                 </div>
-                <div className="text-muted">
-                  {[selectedCustomer.billingAddress, selectedCustomer.state, selectedCustomer.pinCode]
-                    .filter(Boolean)
-                    .join(', ') || 'No billing address on file'}
+                <div className="col-md-7">
+                  <label className="erp-label mb-1">
+                    {targetPartyType} Billing Address <span className="text-muted fw-normal">(Shown on PDF)</span>
+                  </label>
+                  <textarea
+                    className="erp-textarea"
+                    rows={2}
+                    placeholder="Enter street / building / colony / city (e.g. H.NO 17-1-382/N/13, Nagarjuna Colony, Hyderabad)"
+                    value={billingAddress}
+                    onChange={(e) => setBillingAddress(e.target.value)}
+                  />
                 </div>
               </div>
             ) : (
@@ -936,7 +919,7 @@ const CommercialDocBuilderModal = ({
                 { key: 'unit', label: 'Unit' },
                 { key: 'rate', label: 'Rate (₹)' },
                 { key: 'disc', label: 'Disc %' },
-                { key: 'gst', label: 'GST %' },
+                ...(!isWithoutGst ? [{ key: 'gst', label: 'GST %' }] : []),
                 { key: 'lineTotal', label: 'Line Total' },
               ].map((col) => {
                 const checked = Boolean(visibleColumns[col.key]);
@@ -970,7 +953,7 @@ const CommercialDocBuilderModal = ({
           const showUnitCol = !isProforma || visibleColumns.unit;
           const showRateCol = !isProforma || visibleColumns.rate;
           const showDiscCol = !isProforma || visibleColumns.disc;
-          const showGstCol = !isProforma || visibleColumns.gst;
+          const showGstCol = !isWithoutGst && (!isProforma || visibleColumns.gst);
           const showLineTotalCol = !isProforma || visibleColumns.lineTotal;
           const colSpanCount =
             2 +
@@ -1209,12 +1192,23 @@ const CommercialDocBuilderModal = ({
             ) : (
               <div className="p-3 rounded-3 bg-light border">
                 <h6 className="fw-bold mb-2">Financial Summary</h6>
-                <div className="d-flex justify-content-between small mb-1"><span>Gross Subtotal</span><strong>{formatINR(totals.gross)}</strong></div>
-                <div className="d-flex justify-content-between small mb-1"><span>Item Discounts</span><span>- {formatINR(totals.itemDisc)}</span></div>
-                {totals.addDiscAmt > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Discount</span><span>- {formatINR(totals.addDiscAmt)}</span></div>}
-                <div className="d-flex justify-content-between small mb-1"><span>Taxable Amount</span><strong>{formatINR(totals.taxable)}</strong></div>
-                <div className="d-flex justify-content-between small mb-1"><span>Total GST ({taxType === 'IGST' ? 'IGST' : 'CGST + SGST'})</span><strong>{formatINR(totals.totalGst)}</strong></div>
-                {totals.addChg > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Charges</span><strong>{formatINR(totals.addChg)}</strong></div>}
+                {isWithoutGst ? (
+                  <>
+                    <div className="d-flex justify-content-between small mb-1"><span>Gross Subtotal</span><strong>{formatINR(totals.grossWithGst)}</strong></div>
+                    <div className="d-flex justify-content-between small mb-1"><span>Item Discounts</span><span>- {formatINR(totals.itemDiscWithGst)}</span></div>
+                    {totals.addDiscWithGst > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Discount</span><span>- {formatINR(totals.addDiscWithGst)}</span></div>}
+                    {totals.addChgWithGst > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Charges</span><strong>{formatINR(totals.addChgWithGst)}</strong></div>}
+                  </>
+                ) : (
+                  <>
+                    <div className="d-flex justify-content-between small mb-1"><span>Gross Subtotal</span><strong>{formatINR(totals.gross)}</strong></div>
+                    <div className="d-flex justify-content-between small mb-1"><span>Item Discounts</span><span>- {formatINR(totals.itemDisc)}</span></div>
+                    {totals.addDiscAmt > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Discount</span><span>- {formatINR(totals.addDiscAmt)}</span></div>}
+                    <div className="d-flex justify-content-between small mb-1"><span>Taxable Amount</span><strong>{formatINR(totals.taxable)}</strong></div>
+                    <div className="d-flex justify-content-between small mb-1"><span>Total GST ({taxType === 'IGST' ? 'IGST' : 'CGST + SGST'})</span><strong>{formatINR(totals.totalGst)}</strong></div>
+                    {totals.addChg > 0 && <div className="d-flex justify-content-between small mb-1"><span>Additional Charges</span><strong>{formatINR(totals.addChg)}</strong></div>}
+                  </>
+                )}
                 <div className="d-flex justify-content-between small mb-2"><span>Round Off</span><span>{totals.roundOff}</span></div>
                 <div className="d-flex justify-content-between pt-2 border-top fs-5 fw-bold text-primary">
                   <span>Grand Total</span>
@@ -1235,6 +1229,7 @@ const CommercialDocBuilderModal = ({
           if (newPartyRole === targetPartyType) {
             setCustomers((prev) => [newCust, ...prev]);
             setCustomerId(newCust._id);
+            setBillingAddress(newCust.billingAddress || '');
           } else {
             setError(
               `Registered as ${newPartyRole}. Select a ${targetPartyType} for ${docLabel}s, or change User Type in Users.`

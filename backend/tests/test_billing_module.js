@@ -293,7 +293,6 @@ async function runTests() {
     productName: 'Old Breaker',
     catalogueNumber: 'CAT-OLD',
     listPrice: 1000,
-    purchasePrice: 600,
     discountPercentage: 10,
     sellingPrice: 900,
     gstPercentage: 18,

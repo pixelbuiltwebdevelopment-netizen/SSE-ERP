@@ -4,10 +4,21 @@ import Modal from '../../../components/common/Modal';
 import { billingApi } from '../../../api/billingApi';
 import { buildCommercialDocumentPDF } from '../../../utils/billingPdfUtils';
 
+const COPY_OPTIONS_MAP = {
+  INVOICE: ['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR TRANSPORTER', 'TRIPLICATE FOR SUPPLIER'],
+  PROFORMA: ['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR TRANSPORTER', 'TRIPLICATE FOR SUPPLIER'],
+  QUOTATION: ['CUSTOMER COPY', 'ORIGINAL FOR RECIPIENT'],
+};
+
 const DocumentPreviewModal = ({ show, onClose, type = 'QUOTATION', documentData = null }) => {
   const [loading, setLoading] = useState(false);
   const [pdfState, setPdfState] = useState({ doc: null, blobUrl: '', fileName: '' });
+  const [copyLabel, setCopyLabel] = useState(type === 'QUOTATION' ? 'CUSTOMER COPY' : 'ORIGINAL FOR RECIPIENT');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setCopyLabel(type === 'QUOTATION' ? 'CUSTOMER COPY' : 'ORIGINAL FOR RECIPIENT');
+  }, [type, show]);
 
   useEffect(() => {
     let activeUrl = '';
@@ -22,6 +33,7 @@ const DocumentPreviewModal = ({ show, onClose, type = 'QUOTATION', documentData 
           type,
           documentData,
           settings,
+          copyLabel,
         });
         activeUrl = result.blobUrl;
         setPdfState(result);
@@ -36,7 +48,7 @@ const DocumentPreviewModal = ({ show, onClose, type = 'QUOTATION', documentData 
     return () => {
       if (activeUrl) URL.revokeObjectURL(activeUrl);
     };
-  }, [show, type, documentData]);
+  }, [show, type, documentData, copyLabel]);
 
   const handleDownload = () => {
     if (pdfState.doc) {
@@ -71,27 +83,44 @@ const DocumentPreviewModal = ({ show, onClose, type = 'QUOTATION', documentData 
       icon={FileText}
       size="xl"
       footer={
-        <>
-          <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={onClose}>
-            Close
-          </button>
-          <button
-            type="button"
-            className="erp-btn erp-btn-secondary erp-btn-sm"
-            onClick={handlePrint}
-            disabled={loading || !pdfState.blobUrl}
-          >
-            <Printer size={15} /> Print PDF
-          </button>
-          <button
-            type="button"
-            className="erp-btn erp-btn-primary erp-btn-sm"
-            onClick={handleDownload}
-            disabled={loading || !pdfState.doc}
-          >
-            <Download size={15} /> Download A4 PDF
-          </button>
-        </>
+        <div className="d-flex w-100 align-items-center justify-content-between flex-wrap gap-2">
+          <div className="d-flex align-items-center gap-2">
+            <span className="small text-muted fw-semibold">Copy Label:</span>
+            <select
+              className="form-select form-select-sm"
+              style={{ width: 'auto', minWidth: '205px' }}
+              value={copyLabel}
+              onChange={(e) => setCopyLabel(e.target.value)}
+            >
+              {(COPY_OPTIONS_MAP[type] || COPY_OPTIONS_MAP.QUOTATION).map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="d-flex align-items-center gap-2">
+            <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={onClose}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
+              onClick={handlePrint}
+              disabled={loading || !pdfState.blobUrl}
+            >
+              <Printer size={15} /> Print PDF
+            </button>
+            <button
+              type="button"
+              className="erp-btn erp-btn-primary erp-btn-sm"
+              onClick={handleDownload}
+              disabled={loading || !pdfState.doc}
+            >
+              <Download size={15} /> Download A4 PDF
+            </button>
+          </div>
+        </div>
       }
     >
       {loading ? (

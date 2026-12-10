@@ -245,12 +245,14 @@ const CustomerFormModal = ({
           </div>
 
           <div className="col-md-6">
-            <label className="erp-label">Billing Address</label>
+            <label className="erp-label">Billing Address *</label>
             <textarea
               className="erp-textarea"
               rows={2}
+              placeholder="e.g. H.NO 17-1-382/N/13, Nagarjuna Colony, Hyderabad"
               value={form.billingAddress}
               onChange={(e) => setForm({ ...form, billingAddress: e.target.value })}
+              required
             />
           </div>
           <div className="col-md-6">

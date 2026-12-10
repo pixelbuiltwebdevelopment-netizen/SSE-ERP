@@ -220,8 +220,19 @@ const BillingQuotationsPage = () => {
                       <div>{formatShortDate(q.quotationDate)}</div>
                       <small className="text-muted">Valid: {formatShortDate(q.validUntil)}</small>
                     </td>
-                    <td className="small text-end">{formatINR(q.totalTaxableAmount)}</td>
-                    <td className="small text-end">{formatINR(q.totalGst)}</td>
+                    {q.billType === 'WITHOUT_GST' ? (
+                      <>
+                        <td className="small text-end text-muted">—</td>
+                        <td className="small text-end">
+                          <span className="badge bg-light text-secondary border">Without GST</span>
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="small text-end">{formatINR(q.totalTaxableAmount)}</td>
+                        <td className="small text-end">{formatINR(q.totalGst)}</td>
+                      </>
+                    )}
                     <td className="small text-end fw-bold">{formatINR(q.grandTotal)}</td>
                     <td><StatusBadge status={q.status} size="sm" /></td>
                     <td className="text-end">

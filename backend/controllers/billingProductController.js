@@ -114,7 +114,7 @@ const getProducts = asyncHandler(async (req, res) => {
 
   const allowedSortFields = ['createdAt', 'productName', 'productCode', 'listPrice', 'sellingPrice', 'finalUnitPrice', 'brandName', 'categoryName'];
   const sortField = allowedSortFields.includes(sortBy) ? sortBy : 'createdAt';
-  const sortOptions = { [sortField]: sortOrder === 'asc' ? 1 : -1 };
+  const sortOptions = { [sortField]: sortOrder === 'asc' ? 1 : -1, _id: 1 };
 
   const [products, total, distinctBrands, distinctCategories] = await Promise.all([
     BillingProduct.find(filter)
@@ -206,7 +206,6 @@ const createProduct = asyncHandler(async (req, res) => {
     hsnCode = '',
     unit = 'Nos',
     listPrice = 0,
-    purchasePrice = 0,
     discountPercentage = 0,
     gstPercentage = 18,
     pricingRuleType = 'STANDARD',
@@ -251,7 +250,6 @@ const createProduct = asyncHandler(async (req, res) => {
   const calc = calculateProductPricing({
     pricingRuleType,
     listPrice: Number(listPrice) || 0,
-    purchasePrice: Number(purchasePrice) || 0,
     discountPercentage: Number(discountPercentage) || 0,
     gstPercentage: Number(gstPercentage) ?? 18,
     pricingConfig: priceListDoc?.pricingConfig || {},
@@ -292,7 +290,6 @@ const createProduct = asyncHandler(async (req, res) => {
     hsnCode: hsnCode.trim(),
     unit: unit.trim() || 'Nos',
     listPrice: calc.listPrice,
-    purchasePrice: calc.purchasePrice,
     sellingPrice: calc.sellingPrice,
     discountPercentage: calc.discountPercentage,
     discountAmount: calc.discountAmount,
@@ -318,7 +315,6 @@ const createProduct = asyncHandler(async (req, res) => {
       { priceListId: priceListDoc._id, productId: product._id },
       {
         listPrice: calc.listPrice,
-        purchasePrice: calc.purchasePrice,
         sellingPrice: calc.sellingPrice,
         discountPercentage: calc.discountPercentage,
         discountAmount: calc.discountAmount,
@@ -381,7 +377,6 @@ const updateProduct = asyncHandler(async (req, res) => {
     hsnCode,
     unit,
     listPrice,
-    purchasePrice,
     discountPercentage,
     gstPercentage,
     pricingRuleType,
@@ -395,14 +390,12 @@ const updateProduct = asyncHandler(async (req, res) => {
 
   const nextRuleType = pricingRuleType || existing.pricingRuleType;
   const nextLp = listPrice !== undefined ? Number(listPrice) : existing.listPrice;
-  const nextPp = purchasePrice !== undefined ? Number(purchasePrice) : existing.purchasePrice;
   const nextDisc = discountPercentage !== undefined ? Number(discountPercentage) : existing.discountPercentage;
   const nextGst = gstPercentage !== undefined ? Number(gstPercentage) : existing.gstPercentage;
 
   const calc = calculateProductPricing({
     pricingRuleType: nextRuleType,
     listPrice: nextLp,
-    purchasePrice: nextPp,
     discountPercentage: nextDisc,
     gstPercentage: nextGst,
     metadata: pricingMetadata || existing.pricingMetadata,
@@ -449,7 +442,6 @@ const updateProduct = asyncHandler(async (req, res) => {
 
   existing.pricingRuleType = nextRuleType;
   existing.listPrice = calc.listPrice;
-  existing.purchasePrice = calc.purchasePrice;
   existing.sellingPrice = calc.sellingPrice;
   existing.discountPercentage = calc.discountPercentage;
   existing.discountAmount = calc.discountAmount;
@@ -544,7 +536,6 @@ const bulkUpdateProductPrices = asyncHandler(async (req, res) => {
     const calc = calculateProductPricing({
       pricingRuleType: prod.pricingRuleType,
       listPrice: nextLp,
-      purchasePrice: prod.purchasePrice,
       discountPercentage: nextDisc,
       gstPercentage: prod.gstPercentage,
       metadata: prod.pricingMetadata,
@@ -626,7 +617,6 @@ const bulkEditProducts = asyncHandler(async (req, res) => {
     const calc = calculateProductPricing({
       pricingRuleType: prod.pricingRuleType,
       listPrice: nextLp,
-      purchasePrice: prod.purchasePrice,
       discountPercentage: nextDisc,
       gstPercentage: prod.gstPercentage,
       metadata: prod.pricingMetadata,
@@ -837,14 +827,13 @@ const upsertPriceListItem = asyncHandler(async (req, res) => {
   const priceList = await PriceList.findById(req.params.id);
   if (!priceList) throw new ApiError(404, 'Price list not found');
 
-  const { productId, listPrice, purchasePrice = 0, discountPercentage = 0, gstPercentage = 18, effectiveDate = new Date(), changeReason = 'Price List Entry Update' } = req.body;
+  const { productId, listPrice, discountPercentage = 0, gstPercentage = 18, effectiveDate = new Date(), changeReason = 'Price List Entry Update' } = req.body;
   const product = await BillingProduct.findById(productId);
   if (!product) throw new ApiError(404, 'Product not found');
 
   const calc = calculateProductPricing({
     pricingRuleType: priceList.pricingRuleType,
     listPrice: Number(listPrice) || 0,
-    purchasePrice: Number(purchasePrice) || 0,
     discountPercentage: Number(discountPercentage) || 0,
     gstPercentage: Number(gstPercentage) ?? 18,
     pricingConfig: priceList.pricingConfig || {},
@@ -875,7 +864,6 @@ const upsertPriceListItem = asyncHandler(async (req, res) => {
     { priceListId: priceList._id, productId: product._id },
     {
       listPrice: calc.listPrice,
-      purchasePrice: calc.purchasePrice,
       sellingPrice: calc.sellingPrice,
       discountPercentage: calc.discountPercentage,
       discountAmount: calc.discountAmount,
@@ -1147,7 +1135,6 @@ const commitExcelImport = asyncHandler(async (req, res) => {
           hsnCode: String(row.hsnCode || '').trim(),
           unit: String(row.unit || 'Nos').trim(),
           listPrice: calc.listPrice,
-          purchasePrice: calc.purchasePrice,
           sellingPrice: calc.sellingPrice,
           discountPercentage: calc.discountPercentage,
           discountAmount: calc.discountAmount,

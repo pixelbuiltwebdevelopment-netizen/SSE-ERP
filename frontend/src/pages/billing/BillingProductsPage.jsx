@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Package,
   Plus,
@@ -10,15 +10,17 @@ import {
   TrendingUp,
   AlertTriangle,
   Table2,
+  Loader2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
-import Pagination from '../../components/common/Pagination';
 import Modal from '../../components/common/Modal';
 import { billingApi } from '../../api/billingApi';
 import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from './components/BillingNavTabs';
 import BulkEditProductsModal from './components/BulkEditProductsModal';
+
+const PAGE_SIZE = 25;
 
 const EMPTY_PRODUCT = {
   productName: '',
@@ -27,7 +29,6 @@ const EMPTY_PRODUCT = {
   catalogueNumber: '',
   hsnCode: '',
   listPrice: 0,
-  purchasePrice: 0,
   discountPercentage: 0,
   gstPercentage: 18,
   status: 'Active',
@@ -39,6 +40,8 @@ const BillingProductsPage = () => {
   const [categories, setCategories] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -50,6 +53,10 @@ const BillingProductsPage = () => {
   const [filterStatus, setFilterStatus] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('desc');
+
+  const requestIdRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const loadMoreRef = useRef(null);
 
   // Selection for Bulk Price Update
   const [selectedIds, setSelectedIds] = useState([]);
@@ -71,34 +78,101 @@ const BillingProductsPage = () => {
   // Excel-style Edit All Products Modal
   const [showExcelEditModal, setShowExcelEditModal] = useState(false);
 
-  const fetchProducts = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const prodRes = await billingApi.getProducts({
-        page,
-        limit: 15,
-        search: search || undefined,
-        brand: filterBrand || undefined,
-        category: filterCategory || undefined,
-        status: filterStatus || undefined,
-        sortBy,
-        sortOrder,
-      });
-      setProducts(prodRes.data.products || []);
-      setBrands(prodRes.data.filters?.brands || []);
-      setCategories(prodRes.data.filters?.categories || []);
-      setPagination(prodRes.data.pagination || { page: 1, pages: 1, total: 0 });
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load products');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search, filterBrand, filterCategory, filterStatus, sortBy, sortOrder]);
+  const fetchProductsPage = useCallback(
+    async (targetPage = 1, { append = false } = {}) => {
+      const reqId = append ? requestIdRef.current : ++requestIdRef.current;
+
+      if (append) {
+        if (loadingMoreRef.current) return;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadingMoreRef.current = false;
+        setLoading(true);
+        setLoadingMore(false);
+      }
+      setError('');
+
+      try {
+        const prodRes = await billingApi.getProducts({
+          page: targetPage,
+          limit: PAGE_SIZE,
+          search: search || undefined,
+          brand: filterBrand || undefined,
+          category: filterCategory || undefined,
+          status: filterStatus || undefined,
+          sortBy,
+          sortOrder,
+        });
+
+        if (reqId !== requestIdRef.current) return;
+
+        const fetched = prodRes.data.products || [];
+        const nextPagination = prodRes.data.pagination || { page: targetPage, pages: 1, total: fetched.length };
+
+        setProducts((prev) => {
+          if (!append) return fetched;
+          const seen = new Set(prev.map((item) => item._id));
+          const uniqueNext = fetched.filter((item) => !seen.has(item._id));
+          return [...prev, ...uniqueNext];
+        });
+        setBrands(prodRes.data.filters?.brands || []);
+        setCategories(prodRes.data.filters?.categories || []);
+        setPagination(nextPagination);
+        setPage(targetPage);
+        setHasMore(targetPage < (nextPagination.pages || 1) && fetched.length > 0);
+      } catch (err) {
+        if (reqId !== requestIdRef.current) return;
+        setError(err.response?.data?.message || 'Failed to load products');
+      } finally {
+        if (append) {
+          loadingMoreRef.current = false;
+          if (reqId === requestIdRef.current) {
+            setLoadingMore(false);
+          }
+        } else if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [search, filterBrand, filterCategory, filterStatus, sortBy, sortOrder]
+  );
+
+  const resetAndFetchProducts = useCallback(() => {
+    setSelectedIds([]);
+    fetchProductsPage(1, { append: false });
+  }, [fetchProductsPage]);
 
   useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+    resetAndFetchProducts();
+  }, [resetAndFetchProducts]);
+
+  const loadMoreProducts = useCallback(() => {
+    if (loading || loadingMore || loadingMoreRef.current || !hasMore) return;
+    fetchProductsPage(page + 1, { append: true });
+  }, [loading, loadingMore, hasMore, page, fetchProductsPage]);
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || loading || loadingMore || !hasMore) return;
+
+    const scrollRoot = sentinel.closest('main') || null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          loadMoreProducts();
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '250px 0px',
+        threshold: 0,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, loadingMore, hasMore, products.length, loadMoreProducts]);
 
   // Live preview calculations in Add/Edit modal
   const liveCalc = useMemo(() => {
@@ -143,7 +217,6 @@ const BillingProductsPage = () => {
       catalogueNumber: p.catalogueNumber || '',
       hsnCode: p.hsnCode || '',
       listPrice: p.listPrice || 0,
-      purchasePrice: p.purchasePrice || 0,
       discountPercentage: p.discountPercentage || 0,
       gstPercentage: p.gstPercentage ?? 18,
       status: p.status || 'Active',
@@ -161,20 +234,31 @@ const BillingProductsPage = () => {
       const payload = {
         ...form,
         listPrice: Number(form.listPrice) || 0,
-        purchasePrice: Number(form.purchasePrice) || 0,
         discountPercentage: Number(form.discountPercentage) || 0,
         gstPercentage: form.gstPercentage === '' ? 18 : Number(form.gstPercentage),
         confirmDuplicate,
       };
       if (editingId) {
-        await billingApi.updateProduct(editingId, payload);
+        const res = await billingApi.updateProduct(editingId, payload);
         setMsg('Product updated successfully.');
+        setShowFormModal(false);
+        const updated = res.data;
+        if (updated?._id) {
+          if (filterStatus && updated.status !== filterStatus) {
+            setProducts((prev) => prev.filter((item) => item._id !== editingId));
+            setPagination((prev) => ({ ...prev, total: Math.max(0, (prev.total || 1) - 1) }));
+          } else {
+            setProducts((prev) => prev.map((item) => (item._id === editingId ? updated : item)));
+          }
+        } else {
+          resetAndFetchProducts();
+        }
       } else {
         await billingApi.createProduct(payload);
         setMsg('Product registered successfully.');
+        setShowFormModal(false);
+        resetAndFetchProducts();
       }
-      setShowFormModal(false);
-      fetchProducts();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to save product');
     } finally {
@@ -187,7 +271,23 @@ const BillingProductsPage = () => {
     try {
       const res = await billingApi.deleteOrDeactivateProduct(p._id);
       setMsg(res.message);
-      fetchProducts();
+      if (res.data?.action === 'deleted') {
+        setProducts((prev) => prev.filter((item) => item._id !== p._id));
+        setSelectedIds((prev) => prev.filter((id) => id !== p._id));
+        setPagination((prev) => ({ ...prev, total: Math.max(0, (prev.total || 1) - 1) }));
+      } else if (res.data?.action === 'deactivated') {
+        if (filterStatus === 'Active') {
+          setProducts((prev) => prev.filter((item) => item._id !== p._id));
+          setSelectedIds((prev) => prev.filter((id) => id !== p._id));
+          setPagination((prev) => ({ ...prev, total: Math.max(0, (prev.total || 1) - 1) }));
+        } else {
+          setProducts((prev) =>
+            prev.map((item) => (item._id === p._id ? { ...item, status: 'Inactive' } : item))
+          );
+        }
+      } else {
+        resetAndFetchProducts();
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Action failed');
     }
@@ -213,7 +313,7 @@ const BillingProductsPage = () => {
       setMsg(res.message);
       setSelectedIds([]);
       setShowBulkModal(false);
-      fetchProducts();
+      resetAndFetchProducts();
     } catch (err) {
       setError(err.response?.data?.message || 'Bulk price update failed');
     }
@@ -446,9 +546,37 @@ const BillingProductsPage = () => {
         )}
       </div>
 
-      <div className="mt-3">
-        <Pagination pagination={pagination} onPageChange={setPage} />
-      </div>
+      {/* Infinite Scroll Sentinel & Status */}
+      {!loading && products.length > 0 && (
+        <div
+          ref={loadMoreRef}
+          className="mt-3 d-flex flex-column flex-sm-row align-items-center justify-content-between gap-2 px-1 py-2"
+        >
+          <small className="text-muted" style={{ fontSize: '0.78rem' }}>
+            Showing <strong className="text-dark">{products.length}</strong> of{' '}
+            <strong className="text-dark">{pagination.total || products.length}</strong> products
+          </small>
+
+          {loadingMore ? (
+            <div className="d-inline-flex align-items-center gap-2 text-primary small fw-semibold">
+              <Loader2 size={15} className="erp-spin" />
+              Loading more products...
+            </div>
+          ) : hasMore ? (
+            <button
+              type="button"
+              className="erp-btn erp-btn-secondary erp-btn-sm"
+              onClick={loadMoreProducts}
+            >
+              Load More Products
+            </button>
+          ) : (
+            <small className="text-muted" style={{ fontSize: '0.78rem' }}>
+              All products loaded
+            </small>
+          )}
+        </div>
+      )}
 
       {/* Add / Edit Product Modal */}
       <Modal
@@ -549,7 +677,7 @@ const BillingProductsPage = () => {
               </select>
             </div>
 
-            <div className="col-md-3">
+            <div className="col-md-4">
               <label className="erp-label">List Price (₹) *</label>
               <input
                 type="text"
@@ -560,17 +688,7 @@ const BillingProductsPage = () => {
                 required
               />
             </div>
-            <div className="col-md-3">
-              <label className="erp-label">Purchase Price (₹)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                className="erp-input"
-                value={form.purchasePrice}
-                onChange={(e) => setForm({ ...form, purchasePrice: sanitizeNumericInput(e.target.value) })}
-              />
-            </div>
-            <div className="col-md-3">
+            <div className="col-md-4">
               <label className="erp-label">Discount (%)</label>
               <input
                 type="text"
@@ -580,7 +698,7 @@ const BillingProductsPage = () => {
                 onChange={(e) => setForm({ ...form, discountPercentage: sanitizeNumericInput(e.target.value) })}
               />
             </div>
-            <div className="col-md-3">
+            <div className="col-md-4">
               <label className="erp-label">GST (%)</label>
               <input
                 type="text"
@@ -728,7 +846,7 @@ const BillingProductsPage = () => {
         initialBrand={filterBrand}
         onSaved={(message) => {
           setMsg(message);
-          fetchProducts();
+          resetAndFetchProducts();
         }}
       />
     </div>

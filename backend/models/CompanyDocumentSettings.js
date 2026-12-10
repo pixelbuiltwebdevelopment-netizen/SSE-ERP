@@ -10,17 +10,17 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     companyLegalName: {
       type: String,
       trim: true,
-      default: 'Satya Sai Electricals',
+      default: 'SRI SATYA SAI ELECTRICAL',
     },
     tradeName: {
       type: String,
       trim: true,
-      default: 'SSE Electricals & Panel Boards',
+      default: 'SRI SATYA SAI ELECTRICAL',
     },
     logoUrl: {
       type: String,
       trim: true,
-      default: '/logo.png',
+      default: '/sse-logo-orange.png',
     },
     logoPublicId: {
       type: String,
@@ -30,12 +30,12 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     registeredAddress: {
       type: String,
       trim: true,
-      default: '',
+      default: 'Sy.No.210, Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
     },
     branchAddress: {
       type: String,
       trim: true,
-      default: '',
+      default: 'Sy.No.210 Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
     },
     state: {
       type: String,
@@ -50,17 +50,17 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     pinCode: {
       type: String,
       trim: true,
-      default: '',
+      default: '508207',
     },
     phone: {
       type: String,
       trim: true,
-      default: '',
+      default: '+91 7382356999, 7382357999',
     },
     email: {
       type: String,
       trim: true,
-      default: '',
+      default: 'satyasaielectricals@gmail.com',
     },
     website: {
       type: String,
@@ -71,7 +71,7 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       uppercase: true,
-      default: '',
+      default: '36CTTPD4652H1ZD',
     },
     cin: {
       type: String,
@@ -83,14 +83,14 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       uppercase: true,
-      default: '',
+      default: 'CTTPD4652H',
     },
     bankDetails: {
-      bankName: { type: String, trim: true, default: '' },
-      accountName: { type: String, trim: true, default: '' },
-      accountNumber: { type: String, trim: true, default: '' },
-      ifscCode: { type: String, trim: true, uppercase: true, default: '' },
-      branch: { type: String, trim: true, default: '' },
+      bankName: { type: String, trim: true, default: 'HDFC BANK' },
+      accountName: { type: String, trim: true, default: 'SRI SATYA SAI ELECTRICAL' },
+      accountNumber: { type: String, trim: true, default: '50200070191524' },
+      ifscCode: { type: String, trim: true, uppercase: true, default: 'HDFC0002081' },
+      branch: { type: String, trim: true, default: 'MIRYALGUDA' },
       upiId: { type: String, trim: true, default: '' },
     },
     authorizedSignatoryName: {
@@ -101,7 +101,7 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     authorizedSignatoryDesignation: {
       type: String,
       trim: true,
-      default: 'Managing Director',
+      default: '',
     },
     signatureUrl: {
       type: String,
@@ -121,22 +121,22 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     footerText: {
       type: String,
       trim: true,
-      default: 'Subject to jurisdiction of local courts. Thank you for your business.',
+      default: 'This is a computer generated document and requires no signature.',
     },
     defaultQuotationTerms: {
       type: String,
       default:
-        '1. Prices quoted are ex-works unless specified.\n2. GST extra as applicable at the time of dispatch.\n3. Delivery within 2-4 weeks from receipt of confirmed PO and advance.\n4. Quotation validity is strictly as mentioned above.',
+        "Thanks for doing business with us! We cannot spell success without 'U'\n1. All Disputes are Subject to Home Jurisdiction Only.\n2. Prices quoted are ex-works unless specified.\n3. GST extra as applicable at the time of dispatch.\n4. Quotation validity is strictly as mentioned above.",
     },
     defaultProformaTerms: {
       type: String,
       default:
-        '1. This is a Proforma Invoice issued for advance remittance / order confirmation and not a GST Tax Invoice.\n2. Dispatch will be scheduled upon receipt of agreed advance payment.\n3. Final Tax Invoice will be issued at the time of dispatch.',
+        "Thanks for doing business with us! We cannot spell success without 'U'\n1. All Disputes are Subject to Home Jurisdiction Only.\n2. Any complaint regarding this invoice to be made within 7 days.\n3. Goods once sold will not be taken back.\n4. No warranty for physically damage goods.\n5. Interest @ 18% will be applicable post 14 days from the due date of the invoice.",
     },
     defaultInvoiceTerms: {
       type: String,
       default:
-        '1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. will be charged on delayed payments beyond due date.\n3. All disputes subject to local jurisdiction.',
+        "Thanks for doing business with us! We cannot spell success without 'U'\n1. All Disputes are Subject to Home Jurisdiction Only.\n2. Any complaint regarding this invoice to be made within 7 days.\n3. Goods once sold will not be taken back.\n4. No warranty for physically damage goods.\n5. Interest @ 18% will be applicable post 14 days from the due date of the invoice.",
     },
     paymentInstructions: {
       type: String,

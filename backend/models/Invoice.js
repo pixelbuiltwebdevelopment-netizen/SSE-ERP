@@ -102,6 +102,11 @@ const invoiceSchema = new mongoose.Schema(
       enum: ['TAX_EXCLUSIVE', 'TAX_INCLUSIVE'],
       default: 'TAX_EXCLUSIVE',
     },
+    billType: {
+      type: String,
+      enum: ['WITH_GST', 'WITHOUT_GST'],
+      default: 'WITH_GST',
+    },
     taxType: {
       type: String,
       enum: ['CGST_SGST', 'IGST'],
