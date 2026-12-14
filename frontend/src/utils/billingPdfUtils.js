@@ -3,6 +3,12 @@ import autoTable from 'jspdf-autotable';
 import { getSavedDocGstInclusiveSummary } from './billingSummaryUtils.js';
 import { generateQRDataUrl } from './qrCodeUtils.js';
 
+const FIXED_DOCUMENT_BILLING_ADDRESS = [
+  'H.NO 17-1-382/N/13',
+  'Nagarjuna Colony, Hyderabad',
+  'Hyderabad, TELANGANA, 500059',
+].join('\n');
+
 // Brand Palette (Strictly SSE Orange #F47227, Black #000000, White #FFFFFF + neutral gray shades)
 const BRAND_ORANGE = [244, 114, 39];  // #F47227 — Document title, table top/bottom rules, summary rule
 const INK_DARK = [0, 0, 0];           // #000000 — Headings, company name, bold labels & totals
@@ -225,6 +231,163 @@ const drawInlinePair = (doc, label, value, x, y, { fontSize = 8.5, labelBold = t
   return x + lw + gap + doc.getTextWidth(value);
 };
 
+const drawCanvasStar = (ctx, x, y, outerR, innerR = outerR * 0.44) => {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (Math.PI / 5) * i - Math.PI / 2;
+    const px = x + Math.cos(angle) * r;
+    const py = y + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+};
+
+const splitStampText = (rawText = '') => {
+  const cleaned = String(rawText || 'Satya Sai Electricals Miryalaguda')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  if (!cleaned) return { topText: 'SATYA SAI ELECTRICALS', bottomText: 'MIRYALAGUDA' };
+  const delimited = cleaned.split(/[,|\n]+/).map((s) => s.trim()).filter(Boolean);
+  if (delimited.length >= 2) {
+    return { topText: delimited[0], bottomText: delimited.slice(1).join(' ') };
+  }
+  const words = cleaned.split(' ');
+  if (words.length >= 3) {
+    return { topText: words.slice(0, -1).join(' '), bottomText: words[words.length - 1] };
+  }
+  if (words.length === 2) {
+    return { topText: words[0], bottomText: words[1] };
+  }
+  return { topText: cleaned, bottomText: 'AUTHORIZED' };
+};
+
+const drawArcText = (ctx, text, cx, cy, radius, maxSpanRad, isTop, baseFontSize) => {
+  if (!text) return;
+  let fontSize = baseFontSize;
+  const setFont = (sz) => {
+    ctx.font = `700 ${sz}px Arial, Helvetica, sans-serif`;
+  };
+  setFont(fontSize);
+  const chars = Array.from(text);
+  const measureTotal = () => chars.reduce((sum, ch) => sum + ctx.measureText(ch).width + 2, 0);
+  let totalW = measureTotal();
+  const maxArcLen = maxSpanRad * radius;
+  while (totalW > maxArcLen && fontSize > 14) {
+    fontSize -= 1;
+    setFont(fontSize);
+    totalW = measureTotal();
+  }
+  const totalAngle = Math.min(maxSpanRad, totalW / radius);
+  const widths = chars.map((ch) => ctx.measureText(ch).width + 2);
+  const sumW = widths.reduce((a, b) => a + b, 0) || 1;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  let angleCursor = isTop ? -Math.PI / 2 - totalAngle / 2 : Math.PI / 2 + totalAngle / 2;
+  chars.forEach((ch, idx) => {
+    const charAngle = (widths[idx] / sumW) * totalAngle;
+    const midAngle = isTop ? angleCursor + charAngle / 2 : angleCursor - charAngle / 2;
+    ctx.save();
+    ctx.translate(cx + Math.cos(midAngle) * radius, cy + Math.sin(midAngle) * radius);
+    ctx.rotate(isTop ? midAngle + Math.PI / 2 : midAngle - Math.PI / 2);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+    angleCursor = isTop ? angleCursor + charAngle : angleCursor - charAngle;
+  });
+};
+
+/**
+ * Generate a crisp circular rubber-stamp PNG DataURL for commercial documents.
+ */
+const generateCompanyStampDataUrl = (stampText = 'Satya Sai Electricals Miryalaguda') => {
+  if (typeof document === 'undefined') return null;
+  try {
+    const size = 420;
+    const cx = size / 2;
+    const cy = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const ink = 'rgba(26, 61, 148, 0.86)';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((-8 * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+
+    // Outer double ring & inner ring
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 188, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 176, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const { topText: ringText, bottomText: centerText } = splitStampText(stampText);
+    drawArcText(ctx, ringText, cx, cy, 142, (148 * Math.PI) / 180, true, 25);
+    drawArcText(ctx, ringText, cx, cy, 144, (148 * Math.PI) / 180, false, 25);
+
+    // Side divider stars at 9 o'clock and 3 o'clock
+    drawCanvasStar(ctx, cx - 142, cy, 10);
+    drawCanvasStar(ctx, cx + 142, cy, 10);
+
+    // Center location / label between horizontal bars (no SSE)
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 88, cy - 26);
+    ctx.lineTo(cx + 88, cy - 26);
+    ctx.moveTo(cx - 88, cy + 26);
+    ctx.lineTo(cx + 88, cy + 26);
+    ctx.stroke();
+
+    let centerFontSize = 25;
+    ctx.font = `800 ${centerFontSize}px Arial, Helvetica, sans-serif`;
+    while (ctx.measureText(centerText).width > 176 && centerFontSize > 13) {
+      centerFontSize -= 1;
+      ctx.font = `800 ${centerFontSize}px Arial, Helvetica, sans-serif`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(centerText, cx, cy + 1);
+
+    drawCanvasStar(ctx, cx, cy - 56, 8);
+    drawCanvasStar(ctx, cx, cy + 56, 8);
+
+    ctx.restore();
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Draw a stylized digital signature when no handwritten signature image is uploaded.
+ */
+const drawStylizedSignature = (doc, signatoryName, anchorX, baselineY, align = 'right') => {
+  const sigText = (signatoryName || 'D.VENKATA LAKSHMI').trim();
+  doc.setFont('times', 'bolditalic');
+  doc.setFontSize(11.5);
+  doc.setTextColor(22, 48, 114);
+  doc.text(sigText, anchorX, baselineY, { align });
+};
+
 /**
  * Generate a professional A4 Portrait PDF for Quotation, Proforma Invoice, or Tax Invoice
  * matching the corporate royal-blue / clean-rule / centered-watermark / UPI-QR layout.
@@ -301,11 +464,25 @@ export const buildCommercialDocumentPDF = async ({
       ? '/sse-logo-orange.png'
       : effectiveSettings.logoUrl;
 
-  // Load logo (+ transparent watermark), signature, and generate UPI QR
-  const [logoAsset, sigAsset] = await Promise.all([
+  const isStampV2 = Number(effectiveSettings.stampDefaultsVersion || 0) >= 2;
+  const shouldShowStamp = isQuotation
+    ? effectiveSettings.showStampOnQuotation !== false
+    : isProforma
+    ? (isStampV2 ? effectiveSettings.showStampOnProforma !== false : true)
+    : (isStampV2 ? effectiveSettings.showStampOnInvoice !== false : true);
+
+  // Load logo (+ transparent watermark), signature, optional stamp, and generate UPI QR
+  const [logoAsset, sigAsset, stampAsset] = await Promise.all([
     loadImageAsset(effectiveLogoUrl, { makeWatermark: true, watermarkAlpha: 0.11 }),
     loadImageAsset(effectiveSettings.signatureUrl || ''),
+    shouldShowStamp && effectiveSettings.stampUrl
+      ? loadImageAsset(effectiveSettings.stampUrl)
+      : Promise.resolve(null),
   ]);
+  const stampDataUrl = shouldShowStamp
+    ? stampAsset?.dataUrl ||
+      generateCompanyStampDataUrl(effectiveSettings.stampText || 'Satya Sai Electricals Miryalaguda')
+    : null;
 
   const upiQrUrl = upiPayAddress
     ? generateQRDataUrl(
@@ -576,21 +753,12 @@ export const buildCommercialDocumentPDF = async ({
     c1Y += cLines.length * 10.5;
   }
 
-  // Column 2: Billing Address
+  // Column 2: Billing Address (fixed across Quotation, Tax Invoice, and Proforma Invoice)
   let c2Y = partyBodyY;
-  const billAddrBase = (cust.billingAddress || '').trim();
-  const billLower = billAddrBase.toLowerCase();
-  const billSuffix = [
-    cust.state && !billLower.includes(cust.state.toLowerCase()) ? cust.state.toUpperCase() : '',
-    cust.pinCode && !billLower.includes(String(cust.pinCode)) ? cust.pinCode : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-  const fullBillText = [billAddrBase, billSuffix].filter(Boolean).join('\n') || '—';
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
   doc.setTextColor(...INK_BODY);
-  const billLines = doc.splitTextToSize(fullBillText, colW3);
+  const billLines = doc.splitTextToSize(FIXED_DOCUMENT_BILLING_ADDRESS, colW3);
   doc.text(billLines, col2X, c2Y);
   c2Y += billLines.length * 11;
 
@@ -618,10 +786,28 @@ export const buildCommercialDocumentPDF = async ({
 
   cursorY = Math.max(c1Y, c2Y, c3Y) + 6;
 
-  // Place of Supply (+ optional Ship To / Consignee if distinct from Billing Address)
+  // Place of Supply (+ optional Ship To / Consignee, and Invoice Status on right)
   const posCode = documentData.placeOfSupplyStateCode || cust.stateCode || effectiveSettings.stateCode || '';
   const posState = (documentData.placeOfSupplyState || cust.state || effectiveSettings.state || '—').toUpperCase();
   const posText = posCode ? `${posCode}-${posState}` : posState;
+
+  const invoiceStatusMeta = (() => {
+    if (!isInvoice) return null;
+    if (documentData.status === 'Cancelled') {
+      return { label: 'Cancelled', fill: [254, 226, 226], border: [248, 113, 113], text: [185, 28, 28] };
+    }
+    if (documentData.status === 'Draft') {
+      return { label: 'Draft', fill: [241, 245, 249], border: [203, 213, 225], text: [71, 85, 105] };
+    }
+    const isPaidInvoice =
+      documentData.status === 'Paid' ||
+      documentData.paymentStatus === 'Paid' ||
+      (Number(documentData.grandTotal || 0) > 0 && Number(documentData.outstandingBalance ?? 1) <= 0.01);
+    if (isPaidInvoice) {
+      return { label: 'Paid', fill: [220, 252, 231], border: [34, 197, 94], text: [21, 128, 61] };
+    }
+    return { label: 'Pending', fill: [255, 237, 213], border: [251, 146, 60], text: [234, 88, 12] };
+  })();
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
@@ -651,11 +837,41 @@ export const buildCommercialDocumentPDF = async ({
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...INK_BODY);
-    const shipWrapped = doc.splitTextToSize(shipStr, contentWidth - colW3 - 10);
+    const shipMaxW = isInvoice ? colW3 : contentWidth - colW3 - 10;
+    const shipWrapped = doc.splitTextToSize(shipStr, shipMaxW);
     doc.text(shipWrapped, col2X, cursorY);
     extraShipH = Math.max(0, (shipWrapped.length - 1) * 10);
   }
-  cursorY += 10 + extraShipH;
+
+  if (invoiceStatusMeta) {
+    const statusY = cursorY - 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...INK_BODY);
+    const statusPrefix = 'Status:';
+    doc.text(statusPrefix, col3X, statusY);
+    const prefixW = doc.getTextWidth(statusPrefix);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    const statusLabelW = doc.getTextWidth(invoiceStatusMeta.label);
+    const pillW = statusLabelW + 20;
+    const pillH = 14;
+    const pillX = col3X + prefixW + 6;
+    const pillY = statusY - 10;
+    doc.setFillColor(...invoiceStatusMeta.fill);
+    doc.setDrawColor(...invoiceStatusMeta.border);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(pillX, pillY, pillW, pillH, 3.5, 3.5, 'FD');
+    doc.setFillColor(...invoiceStatusMeta.text);
+    doc.circle(pillX + 7, pillY + pillH / 2, 1.8, 'F');
+    doc.setTextColor(...invoiceStatusMeta.text);
+    doc.text(invoiceStatusMeta.label, pillX + 12.5, statusY);
+    doc.setLineWidth(0.5);
+    doc.setTextColor(...INK_DARK);
+  }
+
+  cursorY += (invoiceStatusMeta ? 12 : 10) + extraShipH;
 
   // ── 4. LINE ITEMS TABLE (Transparent cells so watermark shines through, Royal Blue top/bottom header rules) ──
   const items = documentData.items || [];
@@ -1096,9 +1312,9 @@ export const buildCommercialDocumentPDF = async ({
     afterTableY += 14;
   }
 
-  // ── 6. PAY USING UPI QR + BANK DETAILS + AUTHORIZED SIGNATORY ──
+  // ── 6. PAY USING UPI QR + BANK DETAILS + STAMP + AUTHORIZED SIGNATORY ──
   const hasBank = Boolean(bank.bankName || bank.accountNumber || bank.ifscCode || bank.branch);
-  const paymentRowH = upiQrUrl ? 88 : 74;
+  const paymentRowH = Math.max(upiQrUrl ? 88 : 78, 84);
   ensureSpace(paymentRowH + 14);
 
   const payRowStartY = afterTableY;
@@ -1147,8 +1363,27 @@ export const buildCommercialDocumentPDF = async ({
     });
   }
 
-  // Right: For Company + Signature + Authorized Signatory
+  // Right: Stamp (on Quotation / enabled docs) + For Company + Signature + Authorized Signatory
   const sigRightX = pageWidth - marginX;
+  const rawSignatoryName = (effectiveSettings.authorizedSignatoryName || '').trim();
+  const signatoryName =
+    !rawSignatoryName || rawSignatoryName === 'Authorized Signatory'
+      ? 'D.VENKATA LAKSHMI'
+      : rawSignatoryName;
+  const signatoryDesignation = (
+    effectiveSettings.authorizedSignatoryDesignation !== undefined
+      ? effectiveSettings.authorizedSignatoryDesignation
+      : 'Authorized Signatory'
+  ).trim();
+
+  if (stampDataUrl) {
+    try {
+      doc.addImage(stampDataUrl, 'PNG', sigRightX - 208, payRowStartY + 6, 64, 64);
+    } catch {
+      // ignore invalid stamp image
+    }
+  }
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.3);
   doc.setTextColor(...INK_DARK);
@@ -1165,21 +1400,27 @@ export const buildCommercialDocumentPDF = async ({
         sh = maxSigH;
         sw = sh * sRatio;
       }
-      doc.addImage(sigAsset.dataUrl, 'PNG', sigRightX - sw, payRowStartY + 14, sw, sh);
+      doc.addImage(sigAsset.dataUrl, 'PNG', sigRightX - sw, payRowStartY + 12, sw, sh);
     } catch {
-      // ignore invalid sig image
+      drawStylizedSignature(doc, signatoryName, sigRightX, payRowStartY + 35, 'right');
     }
+  } else {
+    drawStylizedSignature(doc, signatoryName, sigRightX, payRowStartY + 35, 'right');
   }
 
-  doc.setFont('helvetica', 'normal');
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.7);
+  doc.line(sigRightX - 130, payRowStartY + 46, sigRightX, payRowStartY + 46);
+
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.3);
   doc.setTextColor(...INK_DARK);
-  doc.text(settings.authorizedSignatoryName || 'Authorized Signatory', sigRightX, payRowStartY + 64, { align: 'right' });
-  if (settings.authorizedSignatoryDesignation) {
+  doc.text(signatoryName, sigRightX, payRowStartY + 58, { align: 'right' });
+  if (signatoryDesignation) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     doc.setTextColor(...INK_MUTED);
-    doc.text(settings.authorizedSignatoryDesignation, sigRightX, payRowStartY + 74, { align: 'right' });
+    doc.text(signatoryDesignation, sigRightX, payRowStartY + 69, { align: 'right' });
   }
 
   afterTableY = payRowStartY + paymentRowH + 8;
@@ -1664,6 +1905,17 @@ export const buildCustomerLedgerPDF = async ({
   }
 
   const sigX = pageWidth - marginX - 170;
+  const rawLedgerSignatory = (settings.authorizedSignatoryName || '').trim();
+  const ledgerSignatoryName =
+    !rawLedgerSignatory || rawLedgerSignatory === 'Authorized Signatory'
+      ? 'D.VENKATA LAKSHMI'
+      : rawLedgerSignatory;
+  const ledgerSignatoryDesignation = (
+    settings.authorizedSignatoryDesignation !== undefined
+      ? settings.authorizedSignatoryDesignation
+      : 'Authorized Signatory'
+  ).trim();
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...INK_DARK);
@@ -1673,20 +1925,23 @@ export const buildCustomerLedgerPDF = async ({
     try {
       doc.addImage(sigAsset.dataUrl, 'PNG', sigX + 40, afterY + 15, 90, 30);
     } catch {
-      // ignore invalid sig image
+      drawStylizedSignature(doc, ledgerSignatoryName, sigX + 85, afterY + 38, 'center');
     }
+  } else {
+    drawStylizedSignature(doc, ledgerSignatoryName, sigX + 85, afterY + 38, 'center');
   }
 
   doc.setDrawColor(...BORDER_GRAY);
   doc.line(sigX + 15, afterY + 50, sigX + 155, afterY + 50);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.8);
-  doc.text(settings.authorizedSignatoryName || 'Authorized Signatory', sigX + 85, afterY + 61, { align: 'center' });
-  if (settings.authorizedSignatoryDesignation) {
+  doc.setTextColor(...INK_DARK);
+  doc.text(ledgerSignatoryName, sigX + 85, afterY + 61, { align: 'center' });
+  if (ledgerSignatoryDesignation) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(...INK_MUTED);
-    doc.text(settings.authorizedSignatoryDesignation, sigX + 85, afterY + 71, { align: 'center' });
+    doc.text(ledgerSignatoryDesignation, sigX + 85, afterY + 71, { align: 'center' });
   }
 
   // ── 6. FOOTER & PAGE NUMBERS ──

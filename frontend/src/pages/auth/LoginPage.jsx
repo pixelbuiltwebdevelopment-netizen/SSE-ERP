@@ -187,7 +187,7 @@ const LoginPage = () => {
             }}
           >
             <img
-              src="/logo.png"
+              src="/sse-logo-orange.png"
               alt="Satya Sai Electricals Logo"
               style={{
                 width: '100%',
@@ -243,7 +243,7 @@ const LoginPage = () => {
                 }}
               >
                 <img
-                  src="/logo.png"
+                  src="/sse-logo-orange.png"
                   alt="Satya Sai Electricals Logo"
                   style={{
                     width: '100%',
@@ -390,7 +390,7 @@ const LoginPage = () => {
                   }}
                 >
                   <img
-                    src="/logo.png"
+                    src="/sse-logo-orange.png"
                     alt="Satya Sai Electricals Logo"
                     style={{
                       width: '100%',

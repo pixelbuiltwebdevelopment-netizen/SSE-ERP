@@ -1,10 +1,17 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Plus, Trash2, Search, UserPlus, FileText, ChevronDown, X, SlidersHorizontal } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Plus, Minus, Trash2, Search, UserPlus, FileText, ChevronDown, X, SlidersHorizontal } from 'lucide-react';
 import Modal from '../../../components/common/Modal';
+import StatusBadge from '../../../components/common/StatusBadge';
 import { billingApi } from '../../../api/billingApi';
 import { formatINR, sanitizeNumericInput } from './BillingNavTabs';
 import { calculateLiveDocSummary } from '../../../utils/billingSummaryUtils';
 import CustomerFormModal from './CustomerFormModal';
+
+const FIXED_DOCUMENT_BILLING_ADDRESS = [
+  'H.NO 17-1-382/N/13',
+  'Nagarjuna Colony, Hyderabad',
+  'Hyderabad, TELANGANA, 500059',
+].join('\n');
 
 const DEFAULT_PROFORMA_COLUMNS = {
   brandCat: true,
@@ -69,6 +76,14 @@ const CommercialDocBuilderModal = ({
   const [amendmentReason, setAmendmentReason] = useState('');
 
   const [productSearch, setProductSearch] = useState('');
+  const [categories, setCategories] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [totalActiveProducts, setTotalActiveProducts] = useState(0);
+  const [selectedCatalogueIds, setSelectedCatalogueIds] = useState([]);
+  const productMapRef = useRef(new Map());
+  const productFetchIdRef = useRef(0);
+  const didInitProductSearchRef = useRef(false);
   const [partySearch, setPartySearch] = useState('');
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
   const partyPickerRef = useRef(null);
@@ -88,11 +103,53 @@ const CommercialDocBuilderModal = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const cacheProducts = useCallback((list) => {
+    (list || []).forEach((p) => {
+      if (p?._id) productMapRef.current.set(p._id, p);
+    });
+  }, []);
+
+  const fetchCatalogueProducts = useCallback(
+    async ({ category = '', search = '' } = {}) => {
+      const fetchId = ++productFetchIdRef.current;
+      setLoadingProducts(true);
+      try {
+        const trimmedSearch = search.trim();
+        const res = await billingApi.getProducts({
+          limit: category ? 2000 : 200,
+          status: 'Active',
+          ...(category ? { category } : {}),
+          ...(trimmedSearch && !category ? { search: trimmedSearch } : {}),
+        });
+        if (fetchId !== productFetchIdRef.current) return;
+        const fetched = res.data?.products || [];
+        cacheProducts(fetched);
+        setProducts(fetched);
+        if (res.data?.filters?.categories) {
+          setCategories(res.data.filters.categories);
+        }
+      } catch {
+        // silent: keep previously loaded products if a filter fetch fails
+      } finally {
+        if (fetchId === productFetchIdRef.current) {
+          setLoadingProducts(false);
+        }
+      }
+    },
+    [cacheProducts]
+  );
+
   useEffect(() => {
     if (!show) return;
     setError('');
     setPartySearch('');
     setPartyDropdownOpen(false);
+    setProductSearch('');
+    setSelectedCategory('');
+    setSelectedCatalogueIds([]);
+    setLoadingProducts(false);
+    didInitProductSearchRef.current = false;
+    const initialFetchId = ++productFetchIdRef.current;
     const load = async () => {
       try {
         const [custRes, prodRes, setRes] = await Promise.all([
@@ -110,7 +167,13 @@ const CommercialDocBuilderModal = ({
           loadedParties = [initialDoc.customerId, ...loadedParties];
         }
         setCustomers(loadedParties);
-        setProducts(prodRes.data?.products || []);
+        if (initialFetchId === productFetchIdRef.current) {
+          const initialProducts = prodRes.data?.products || [];
+          cacheProducts(initialProducts);
+          setProducts(initialProducts);
+          setCategories(prodRes.data?.filters?.categories || []);
+          setTotalActiveProducts(prodRes.data?.pagination?.total || initialProducts.length);
+        }
         const s = setRes.data || {};
         setSettings(s);
 
@@ -263,29 +326,64 @@ const CommercialDocBuilderModal = ({
     return 'CGST_SGST';
   }, [settings, selectedCustomer]);
 
+  useEffect(() => {
+    if (!show) return;
+    if (!didInitProductSearchRef.current) {
+      didInitProductSearchRef.current = true;
+      return;
+    }
+    if (selectedCategory || totalActiveProducts <= 200) return;
+    const timer = setTimeout(() => {
+      fetchCatalogueProducts({ category: '', search: productSearch });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [show, productSearch, selectedCategory, totalActiveProducts, fetchCatalogueProducts]);
+
+  const handleCategoryChange = (nextCategory) => {
+    setSelectedCategory(nextCategory);
+    setSelectedCatalogueIds([]);
+    fetchCatalogueProducts({ category: nextCategory, search: productSearch });
+  };
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    if (!q) return products.slice(0, 12);
-    return products
-      .filter(
-        (p) =>
-          p.productName?.toLowerCase().includes(q) ||
-          p.catalogueNumber?.toLowerCase().includes(q) ||
-          p.brandName?.toLowerCase().includes(q) ||
-          p.productCode?.toLowerCase().includes(q)
-      )
-      .slice(0, 15);
-  }, [products, productSearch]);
+    let list = products;
+    if (selectedCategory) {
+      const catNorm = selectedCategory.trim().toLowerCase();
+      list = list.filter((p) => (p.categoryName || '').trim().toLowerCase() === catNorm);
+    }
+    if (!q) {
+      return selectedCategory ? list : list.slice(0, 12);
+    }
+    const matched = list.filter(
+      (p) =>
+        p.productName?.toLowerCase().includes(q) ||
+        p.catalogueNumber?.toLowerCase().includes(q) ||
+        p.brandName?.toLowerCase().includes(q) ||
+        p.productCode?.toLowerCase().includes(q)
+    );
+    return selectedCategory ? matched : matched.slice(0, 15);
+  }, [products, selectedCategory, productSearch]);
 
-  const addProductItem = (prod) => {
-    const plItem = priceListMap.get(prod._id);
-    const listPrice = plItem ? plItem.listPrice : prod.listPrice;
-    const prodDisc = plItem ? (plItem.discountPercentage || 0) : (prod.discountPercentage || 0);
-    const gstPct = plItem ? plItem.gstPercentage : prod.gstPercentage;
+  const addedProductQtyMap = useMemo(() => {
+    const qtyMap = new Map();
+    items.forEach((it) => {
+      if (it.productId) {
+        const key = String(it.productId?._id || it.productId);
+        qtyMap.set(key, (qtyMap.get(key) || 0) + (Number(it.quantity) || 0));
+      }
+    });
+    return qtyMap;
+  }, [items]);
 
-    setItems((prev) => [
-      ...prev,
-      {
+  const buildLineItemFromProduct = useCallback(
+    (prod) => {
+      const plItem = priceListMap.get(prod._id);
+      const listPrice = plItem ? plItem.listPrice : prod.listPrice;
+      const prodDisc = plItem ? (plItem.discountPercentage || 0) : (prod.discountPercentage || 0);
+      const gstPct = plItem ? plItem.gstPercentage : prod.gstPercentage;
+
+      return {
         productId: prod._id,
         productCode: prod.productCode,
         productName: prod.productName,
@@ -301,8 +399,67 @@ const CommercialDocBuilderModal = ({
         isPriceOverridden: false,
         discountPercentage: enableItemDiscount ? prodDisc : 0,
         gstPercentage: gstPct ?? (settings.defaultGstPercentage ?? 18),
-      },
-    ]);
+      };
+    },
+    [priceListMap, enableItemDiscount, settings.defaultGstPercentage]
+  );
+
+  const mergeProductsIntoItems = useCallback(
+    (prevItems, productsToAdd) => {
+      const next = [...prevItems];
+      productsToAdd.forEach((prod) => {
+        const prodId = String(prod._id);
+        const existingIdx = next.findIndex(
+          (it) => it.productId && String(it.productId?._id || it.productId) === prodId
+        );
+        if (existingIdx !== -1) {
+          const currentQty = Number(next[existingIdx].quantity) || 0;
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: currentQty + 1,
+          };
+        } else {
+          next.push(buildLineItemFromProduct(prod));
+        }
+      });
+      return next;
+    },
+    [buildLineItemFromProduct]
+  );
+
+  const addProductItem = (prod) => {
+    setItems((prev) => mergeProductsIntoItems(prev, [prod]));
+  };
+
+  const decrementProductItem = (prod) => {
+    const prodId = String(prod._id);
+    setItems((prev) => {
+      let targetIdx = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].productId && String(prev[i].productId?._id || prev[i].productId) === prodId) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx === -1) return prev;
+      const currentQty = Number(prev[targetIdx].quantity) || 0;
+      if (currentQty <= 1) {
+        return prev.filter((_, i) => i !== targetIdx);
+      }
+      return prev.map((it, i) =>
+        i === targetIdx ? { ...it, quantity: currentQty - 1 } : it
+      );
+    });
+  };
+
+  const addSelectedCatalogueItems = () => {
+    if (selectedCatalogueIds.length === 0) return;
+    const selectedSet = new Set(selectedCatalogueIds);
+    const toAdd = filteredProducts.filter((p) => selectedSet.has(p._id));
+    if (toAdd.length > 0) {
+      setItems((prev) => mergeProductsIntoItems(prev, toAdd));
+    }
+    setSelectedCatalogueIds([]);
   };
 
   const addCustomRow = () => {
@@ -347,7 +504,9 @@ const CommercialDocBuilderModal = ({
       setItems((prev) =>
         prev.map((it) => {
           if (Number(it.discountPercentage) > 0) return it;
-          const prod = it.productId ? products.find((p) => p._id === it.productId) : null;
+          const prod = it.productId
+            ? productMapRef.current.get(it.productId) || products.find((p) => p._id === it.productId)
+            : null;
           const restoredDisc = it.catalogueDiscountPercentage ?? prod?.discountPercentage ?? 0;
           return { ...it, discountPercentage: restoredDisc };
         })
@@ -716,14 +875,13 @@ const CommercialDocBuilderModal = ({
                 </div>
                 <div className="col-md-7">
                   <label className="erp-label mb-1">
-                    {targetPartyType} Billing Address <span className="text-muted fw-normal">(Shown on PDF)</span>
+                    Billing Address <span className="text-muted fw-normal">(Shown on PDF)</span>
                   </label>
                   <textarea
-                    className="erp-textarea"
-                    rows={2}
-                    placeholder="Enter street / building / colony / city (e.g. H.NO 17-1-382/N/13, Nagarjuna Colony, Hyderabad)"
-                    value={billingAddress}
-                    onChange={(e) => setBillingAddress(e.target.value)}
+                    className="erp-textarea bg-white"
+                    rows={3}
+                    value={FIXED_DOCUMENT_BILLING_ADDRESS}
+                    readOnly
                   />
                 </div>
               </div>
@@ -837,7 +995,7 @@ const CommercialDocBuilderModal = ({
         {/* Product Selector Bar */}
         <div className="p-3 rounded-3 bg-light border mb-3">
           <div className="row g-2 align-items-center mb-2">
-            <div className="col-md-7">
+            <div className="col-lg-5 col-md-7">
               <div className="erp-search-group">
                 <span className="erp-search-icon"><Search size={14} /></span>
                 <input
@@ -849,10 +1007,25 @@ const CommercialDocBuilderModal = ({
                 />
               </div>
             </div>
-            <div className="col-md-5 d-flex flex-wrap justify-content-md-end align-items-center gap-3">
+            <div className="col-lg-3 col-md-5">
+              <select
+                className="erp-select"
+                value={selectedCategory}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                aria-label="Select product category"
+              >
+                <option value="">All Categories</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-lg-4 col-md-12 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
               <label
                 className="form-check form-switch d-inline-flex align-items-center gap-2 mb-0 px-2.5 py-1.5 rounded-2 border bg-white"
-                style={{ cursor: 'pointer', fontSize: '0.8rem' }}
+                style={{ cursor: 'pointer', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
               >
                 <input
                   type="checkbox"
@@ -863,25 +1036,185 @@ const CommercialDocBuilderModal = ({
                 />
                 <span className="fw-semibold text-dark">Enable Item Discount</span>
               </label>
-              <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={addCustomRow}>
+              <button
+                type="button"
+                className="erp-btn erp-btn-secondary erp-btn-sm"
+                style={{ whiteSpace: 'nowrap' }}
+                onClick={addCustomRow}
+              >
                 <Plus size={14} /> Add Custom Line Item
               </button>
             </div>
           </div>
 
-          <div className="d-flex flex-wrap gap-1.5">
-            {filteredProducts.map((p) => (
-              <button
-                key={p._id}
-                type="button"
-                className="btn btn-sm btn-outline-primary text-start"
-                style={{ fontSize: '0.75rem' }}
-                onClick={() => addProductItem(p)}
-              >
-                + <strong>{p.productName}</strong> ({p.brandName || p.productCode})
-              </button>
-            ))}
-          </div>
+          {(selectedCategory || selectedCatalogueIds.length > 0 || productSearch.trim()) && !loadingProducts && (
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                Showing <strong>{filteredProducts.length}</strong> product{filteredProducts.length === 1 ? '' : 's'}
+                {selectedCategory ? (
+                  <>
+                    {' '}in <strong>{selectedCategory}</strong>
+                  </>
+                ) : null}
+              </div>
+              {selectedCatalogueIds.length > 0 && (
+                <div className="d-flex align-items-center gap-2">
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn-primary erp-btn-sm"
+                    onClick={addSelectedCatalogueItems}
+                  >
+                    <Plus size={13} /> Add Selected ({selectedCatalogueIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn-ghost erp-btn-sm"
+                    onClick={() => setSelectedCatalogueIds([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {loadingProducts ? (
+            <div className="p-3 text-center text-muted small bg-white rounded-3 border">
+              Loading product catalogue...
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="p-3 text-center text-muted small bg-white rounded-3 border">
+              {selectedCategory
+                ? `No active products found in "${selectedCategory}"${productSearch.trim() ? ` matching "${productSearch.trim()}"` : ''}.`
+                : 'No matching active products found.'}
+            </div>
+          ) : (
+            <div className="erp-table-container">
+              <div className="table-responsive" style={{ maxHeight: '260px', overflowY: 'auto' }}>
+                <table className="erp-table">
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                    <tr>
+                      <th style={{ width: 32 }}>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible products"
+                          checked={
+                            filteredProducts.length > 0 &&
+                            filteredProducts.every((p) => selectedCatalogueIds.includes(p._id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCatalogueIds(filteredProducts.map((p) => p._id));
+                            } else {
+                              const visibleSet = new Set(filteredProducts.map((p) => p._id));
+                              setSelectedCatalogueIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+                            }
+                          }}
+                        />
+                      </th>
+                      <th>Code</th>
+                      <th>Product / Cat. No.</th>
+                      <th>Brand / Category</th>
+                      <th className="text-end">List Price</th>
+                      <th className="text-end">Disc %</th>
+                      <th className="text-end">Net (Excl. GST)</th>
+                      <th className="text-end">Final (Incl. GST)</th>
+                      <th>Status</th>
+                      <th className="text-end">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProducts.map((p) => {
+                      const isChecked = selectedCatalogueIds.includes(p._id);
+                      const prodId = String(p._id);
+                      const isInItems = addedProductQtyMap.has(prodId);
+                      const addedQty = addedProductQtyMap.get(prodId) || 0;
+                      return (
+                        <tr key={p._id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${p.productName}`}
+                              checked={isChecked}
+                              onChange={(e) =>
+                                setSelectedCatalogueIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, p._id]
+                                    : prev.filter((id) => id !== p._id)
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="font-monospace fw-bold small text-primary">{p.productCode}</td>
+                          <td>
+                            <div className="fw-semibold small">{p.productName}</div>
+                            <small className="text-muted">
+                              {p.catalogueNumber ? `Cat: ${p.catalogueNumber}` : 'No Cat. No.'}
+                              {p.hsnCode ? ` • HSN: ${p.hsnCode}` : ''}
+                              {p.variantLabel ? ` • ${p.variantLabel}` : ''}
+                            </small>
+                          </td>
+                          <td className="small">
+                            <div className="fw-semibold">{p.brandName || '—'}</div>
+                            <small className="text-muted">{p.categoryName}</small>
+                          </td>
+                          <td className="text-end small">{formatINR(p.listPrice)}</td>
+                          <td className="text-end small">{Number(p.discountPercentage || 0).toFixed(1)}%</td>
+                          <td className="text-end small fw-semibold">{formatINR(p.sellingPrice)}</td>
+                          <td className="text-end small fw-bold text-primary">
+                            {formatINR(p.finalUnitPrice)}
+                            <small className="d-block text-muted fw-normal">GST {p.gstPercentage}%</small>
+                          </td>
+                          <td>
+                            <StatusBadge status={p.status} size="sm" />
+                          </td>
+                          <td className="text-end">
+                            {isInItems ? (
+                              <div className="d-inline-flex align-items-center border rounded-2 bg-white overflow-hidden">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-light border-0 px-2 py-1 text-danger"
+                                  title="Decrease quantity"
+                                  aria-label={`Decrease ${p.productName} quantity`}
+                                  onClick={() => decrementProductItem(p)}
+                                >
+                                  <Minus size={13} />
+                                </button>
+                                <span
+                                  className="px-2 fw-bold small text-dark text-center"
+                                  style={{ minWidth: '28px' }}
+                                >
+                                  {addedQty}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-light border-0 px-2 py-1 text-primary"
+                                  title="Increase quantity"
+                                  aria-label={`Increase ${p.productName} quantity`}
+                                  onClick={() => addProductItem(p)}
+                                >
+                                  <Plus size={13} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-primary erp-btn-sm"
+                                style={{ whiteSpace: 'nowrap' }}
+                                onClick={() => addProductItem(p)}
+                              >
+                                <Plus size={13} /> Add
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Proforma Field Customization Bar */}

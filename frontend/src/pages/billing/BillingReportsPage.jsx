@@ -15,7 +15,7 @@ const BillingReportsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCustomerId = searchParams.get('customerId') || '';
 
-  const [activeTab, setActiveTab] = useState(initialCustomerId ? 'ledger' : 'overview');
+  const [activeTab, setActiveTab] = useState('ledger');
   const [report, setReport] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
@@ -277,17 +277,17 @@ const BillingReportsPage = () => {
       <div className="erp-tabs-nav mb-3">
         <button
           type="button"
-          className={`erp-tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
-          onClick={() => setActiveTab('overview')}
-        >
-          <BarChart3 size={15} /> Receivables &amp; GST Summary
-        </button>
-        <button
-          type="button"
           className={`erp-tab-btn ${activeTab === 'ledger' ? 'active' : ''}`}
           onClick={() => setActiveTab('ledger')}
         >
           <BookOpen size={15} /> Customer Ledger Statement
+        </button>
+        <button
+          type="button"
+          className={`erp-tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
+          onClick={() => setActiveTab('overview')}
+        >
+          <BarChart3 size={15} /> Receivables &amp; GST Summary
         </button>
       </div>
 

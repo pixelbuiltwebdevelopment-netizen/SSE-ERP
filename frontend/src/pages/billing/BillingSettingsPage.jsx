@@ -28,9 +28,14 @@ const BillingSettingsPage = () => {
       branch: '',
       upiId: '',
     },
-    authorizedSignatoryName: '',
-    authorizedSignatoryDesignation: '',
+    authorizedSignatoryName: 'D.VENKATA LAKSHMI',
+    authorizedSignatoryDesignation: 'Authorized Signatory',
     signatureUrl: '',
+    stampText: 'Satya Sai Electricals Miryalaguda',
+    stampUrl: '',
+    showStampOnQuotation: true,
+    showStampOnProforma: true,
+    showStampOnInvoice: true,
     headerText: '',
     footerText: '',
     defaultQuotationTerms: '',
@@ -54,9 +59,17 @@ const BillingSettingsPage = () => {
       try {
         const res = await billingApi.getSettings();
         if (res.data) {
+          const isStampV2 = Number(res.data.stampDefaultsVersion || 0) >= 2;
           setForm((prev) => ({
             ...prev,
             ...res.data,
+            ...(isStampV2
+              ? {}
+              : {
+                  showStampOnQuotation: true,
+                  showStampOnProforma: true,
+                  showStampOnInvoice: true,
+                }),
             bankDetails: { ...prev.bankDetails, ...(res.data.bankDetails || {}) },
           }));
         }
@@ -85,10 +98,18 @@ const BillingSettingsPage = () => {
       const res = await billingApi.uploadSettingsAsset(file, assetType);
       if (assetType === 'logo') {
         setForm((p) => ({ ...p, logoUrl: res.data.url, logoPublicId: res.data.publicId || '' }));
+      } else if (assetType === 'stamp') {
+        setForm((p) => ({ ...p, stampUrl: res.data.url, stampPublicId: res.data.publicId || '' }));
       } else {
         setForm((p) => ({ ...p, signatureUrl: res.data.url, signaturePublicId: res.data.publicId || '' }));
       }
-      setMsg(`${assetType === 'logo' ? 'Company logo' : 'Authorized signature'} uploaded.`);
+      const assetLabel =
+        assetType === 'logo'
+          ? 'Company logo'
+          : assetType === 'stamp'
+          ? 'Company stamp'
+          : 'Authorized signature';
+      setMsg(`${assetLabel} uploaded.`);
     } catch (err) {
       setError(err.response?.data?.message || 'Upload failed');
     }
@@ -195,9 +216,9 @@ const BillingSettingsPage = () => {
               <textarea className="erp-textarea" rows={2} value={form.branchAddress} onChange={(e) => setForm({ ...form, branchAddress: e.target.value })} />
             </div>
 
-            {/* Logo & Signature Uploads */}
-            <div className="col-md-6">
-              <div className="p-3 rounded-3 bg-light border">
+            {/* Logo, Signature & Stamp Uploads */}
+            <div className="col-md-4">
+              <div className="p-3 rounded-3 bg-light border h-100">
                 <label className="erp-label">Company Logo (Used in A4 PDF Header)</label>
                 <div className="d-flex align-items-center gap-3">
                   {form.logoUrl && (
@@ -210,16 +231,36 @@ const BillingSettingsPage = () => {
                 </div>
               </div>
             </div>
-            <div className="col-md-6">
-              <div className="p-3 rounded-3 bg-light border">
+            <div className="col-md-4">
+              <div className="p-3 rounded-3 bg-light border h-100">
                 <label className="erp-label">Authorized Signature Image</label>
-                <div className="d-flex align-items-center gap-3">
-                  {form.signatureUrl && (
+                <div className="d-flex align-items-center gap-3 flex-wrap">
+                  {form.signatureUrl ? (
                     <img src={form.signatureUrl} alt="Signature" style={{ height: 48, width: 110, objectFit: 'contain', background: '#fff', borderRadius: 6, border: '1px solid #cbd5e1', padding: 4 }} />
+                  ) : (
+                    <span className="px-2 py-1 rounded bg-white border small fw-semibold fst-italic" style={{ color: '#163072', fontFamily: 'Georgia, serif' }}>
+                      {form.authorizedSignatoryName || 'D.VENKATA LAKSHMI'}
+                    </span>
                   )}
                   <label className="erp-btn erp-btn-secondary erp-btn-sm mb-0" style={{ cursor: 'pointer' }}>
                     <Upload size={14} /> Upload Signature
                     <input type="file" accept="image/*" hidden onChange={(e) => handleAssetUpload(e, 'signature')} />
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div className="col-md-4">
+              <div className="p-3 rounded-3 bg-light border h-100">
+                <label className="erp-label">Company Stamp (Optional Image)</label>
+                <div className="d-flex align-items-center gap-3 flex-wrap">
+                  {form.stampUrl ? (
+                    <img src={form.stampUrl} alt="Company Stamp" style={{ height: 48, width: 48, objectFit: 'contain', background: '#fff', borderRadius: '50%', border: '1px solid #cbd5e1', padding: 4 }} />
+                  ) : (
+                    <span className="small text-muted">Auto seal: <strong>{form.stampText || 'Satya Sai Electricals Miryalaguda'}</strong></span>
+                  )}
+                  <label className="erp-btn erp-btn-secondary erp-btn-sm mb-0" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} /> Upload Stamp
+                    <input type="file" accept="image/*" hidden onChange={(e) => handleAssetUpload(e, 'stamp')} />
                   </label>
                 </div>
               </div>
@@ -277,6 +318,46 @@ const BillingSettingsPage = () => {
             <div className="col-md-2">
               <label className="erp-label">Invoice Prefix</label>
               <input type="text" className="erp-input text-uppercase" value={form.invoicePrefix} onChange={(e) => setForm({ ...form, invoicePrefix: e.target.value.toUpperCase() })} />
+            </div>
+
+            <div className="col-md-6">
+              <label className="erp-label">Company Stamp Text</label>
+              <input
+                type="text"
+                className="erp-input"
+                placeholder="Satya Sai Electricals Miryalaguda"
+                value={form.stampText || ''}
+                onChange={(e) => setForm({ ...form, stampText: e.target.value })}
+              />
+            </div>
+            <div className="col-md-6 d-flex flex-column justify-content-end">
+              <label className="erp-label">Show Company Stamp On</label>
+              <div className="d-flex align-items-center gap-4 flex-wrap py-2">
+                <label className="d-flex align-items-center gap-2 small fw-semibold mb-0" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.showStampOnQuotation)}
+                    onChange={(e) => setForm({ ...form, showStampOnQuotation: e.target.checked })}
+                  />
+                  Quotations
+                </label>
+                <label className="d-flex align-items-center gap-2 small fw-semibold mb-0" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.showStampOnProforma)}
+                    onChange={(e) => setForm({ ...form, showStampOnProforma: e.target.checked })}
+                  />
+                  Proforma Invoices
+                </label>
+                <label className="d-flex align-items-center gap-2 small fw-semibold mb-0" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.showStampOnInvoice)}
+                    onChange={(e) => setForm({ ...form, showStampOnInvoice: e.target.checked })}
+                  />
+                  Tax Invoices
+                </label>
+              </div>
             </div>
 
             <div className="col-md-6">

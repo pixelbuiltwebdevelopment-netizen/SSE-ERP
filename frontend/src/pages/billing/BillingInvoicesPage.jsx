@@ -19,6 +19,20 @@ import BillingNavTabs, { formatINR, formatShortDate, sanitizeNumericInput } from
 import CommercialDocBuilderModal from './components/CommercialDocBuilderModal';
 import DocumentPreviewModal from './components/DocumentPreviewModal';
 
+const getInvoiceDisplayStatus = (inv) => {
+  if (!inv) return 'Pending';
+  if (inv.status === 'Cancelled') return 'Cancelled';
+  if (inv.status === 'Draft') return 'Draft';
+  if (
+    inv.status === 'Paid' ||
+    inv.paymentStatus === 'Paid' ||
+    (Number(inv.grandTotal || 0) > 0 && Number(inv.outstandingBalance ?? 1) <= 0.01)
+  ) {
+    return 'Paid';
+  }
+  return 'Pending';
+};
+
 const BillingInvoicesPage = () => {
   const [invoices, setInvoices] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
@@ -194,11 +208,11 @@ const BillingInvoicesPage = () => {
               }}
             >
               <option value="">All Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Issued">Issued</option>
-              <option value="Partially Paid">Partially Paid</option>
               <option value="Paid">Paid</option>
+              <option value="Pending">Pending</option>
+              <option value="Partially Paid">Partially Paid</option>
               <option value="Overdue">Overdue</option>
+              <option value="Draft">Draft</option>
               <option value="Cancelled">Cancelled</option>
             </select>
           </div>
@@ -235,7 +249,9 @@ const BillingInvoicesPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {invoices.map((inv) => (
+                {invoices.map((inv) => {
+                  const displayStatus = getInvoiceDisplayStatus(inv);
+                  return (
                   <tr key={inv._id}>
                     <td>
                       <div className="font-monospace fw-bold small text-primary">{inv.invoiceNumber}</div>
@@ -253,7 +269,14 @@ const BillingInvoicesPage = () => {
                     <td className="small text-end fw-bold">{formatINR(inv.grandTotal)}</td>
                     <td className="small text-end text-success fw-semibold">{formatINR(inv.totalPaid)}</td>
                     <td className="small text-end text-danger fw-bold">{formatINR(inv.outstandingBalance)}</td>
-                    <td><StatusBadge status={inv.status} size="sm" /></td>
+                    <td>
+                      <StatusBadge status={displayStatus} size="sm" />
+                      {displayStatus === 'Pending' && (inv.status === 'Partially Paid' || inv.status === 'Overdue') && (
+                        <small className="text-muted d-block mt-0.5" style={{ fontSize: '0.68rem' }}>
+                          {inv.status}
+                        </small>
+                      )}
+                    </td>
                     <td className="text-end">
                       <div className="d-inline-flex flex-wrap justify-content-end gap-1">
                         <button type="button" className="erp-btn erp-btn-secondary erp-btn-sm" onClick={() => handleOpenPreview(inv)} title="Preview & Print PDF">
@@ -264,7 +287,7 @@ const BillingInvoicesPage = () => {
                             <Send size={13} /> Issue
                           </button>
                         )}
-                        {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
+                        {displayStatus !== 'Paid' && inv.status !== 'Cancelled' && (
                           <button
                             type="button"
                             className="erp-btn erp-btn-ghost erp-btn-sm"
@@ -296,7 +319,8 @@ const BillingInvoicesPage = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

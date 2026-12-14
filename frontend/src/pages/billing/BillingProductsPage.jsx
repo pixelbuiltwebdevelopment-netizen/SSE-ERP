@@ -24,7 +24,7 @@ const PAGE_SIZE = 25;
 
 const EMPTY_PRODUCT = {
   productName: '',
-  categoryName: 'Switchgear',
+  categoryName: '',
   brandName: '',
   catalogueNumber: '',
   hsnCode: '',

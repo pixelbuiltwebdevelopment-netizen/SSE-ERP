@@ -93,10 +93,11 @@ const getProducts = asyncHandler(async (req, res) => {
     sortOrder = 'desc',
   } = req.query;
 
+  const escapeRegex = (val) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const filter = {};
   if (status) filter.status = status;
-  if (brand) filter.brandName = new RegExp(brand.trim(), 'i');
-  if (category) filter.categoryName = new RegExp(category.trim(), 'i');
+  if (brand) filter.brandName = new RegExp(`^${escapeRegex(brand.trim())}$`, 'i');
+  if (category) filter.categoryName = new RegExp(`^${escapeRegex(category.trim())}$`, 'i');
   if (priceListId) filter.sourcePriceListId = priceListId;
 
   if (search && search.trim()) {

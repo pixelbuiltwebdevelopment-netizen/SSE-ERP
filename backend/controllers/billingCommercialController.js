@@ -41,6 +41,29 @@ const getOrCreateSettings = async () => {
       settings.logoUrl = '/sse-logo-orange.png';
       dirty = true;
     }
+    if (!settings.authorizedSignatoryName || settings.authorizedSignatoryName === 'Authorized Signatory') {
+      settings.authorizedSignatoryName = 'D.VENKATA LAKSHMI';
+      dirty = true;
+    }
+    if (!settings.authorizedSignatoryDesignation) {
+      settings.authorizedSignatoryDesignation = 'Authorized Signatory';
+      dirty = true;
+    }
+    if (!settings.stampText) {
+      settings.stampText = 'Satya Sai Electricals Miryalaguda';
+      dirty = true;
+    }
+    if (settings.showStampOnQuotation === undefined) {
+      settings.showStampOnQuotation = true;
+      dirty = true;
+    }
+    if ((settings.stampDefaultsVersion || 0) < 2) {
+      settings.showStampOnQuotation = true;
+      settings.showStampOnProforma = true;
+      settings.showStampOnInvoice = true;
+      settings.stampDefaultsVersion = 2;
+      dirty = true;
+    }
     const topDefaults = {
       registeredAddress: 'Sy.No.210, Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
       branchAddress: 'Sy.No.210 Bypass Road, Miryalaguda, Nalgonda, TELANGANA, 508207',
@@ -1596,7 +1619,11 @@ const getInvoices = asyncHandler(async (req, res) => {
   );
 
   const filter = {};
-  if (status) filter.status = status;
+  if (status === 'Pending') {
+    filter.status = { $in: ['Issued', 'Partially Paid', 'Overdue'] };
+  } else if (status) {
+    filter.status = status;
+  }
   if (paymentStatus) filter.paymentStatus = paymentStatus;
   if (startDate || endDate) {
     filter.invoiceDate = {};
@@ -2067,7 +2094,10 @@ const updateDocumentSettings = asyncHandler(async (req, res) => {
     'registeredAddress', 'branchAddress', 'state', 'stateCode', 'pinCode',
     'phone', 'email', 'website', 'gstin', 'cin', 'pan', 'bankDetails',
     'authorizedSignatoryName', 'authorizedSignatoryDesignation',
-    'signatureUrl', 'signaturePublicId', 'headerText', 'footerText',
+    'signatureUrl', 'signaturePublicId',
+    'stampText', 'stampUrl', 'stampPublicId',
+    'showStampOnQuotation', 'showStampOnProforma', 'showStampOnInvoice',
+    'headerText', 'footerText',
     'defaultQuotationTerms', 'defaultProformaTerms', 'defaultInvoiceTerms', 'paymentInstructions',
     'quotationPrefix', 'proformaPrefix', 'invoicePrefix', 'defaultGstPercentage',
   ];
@@ -2077,6 +2107,7 @@ const updateDocumentSettings = asyncHandler(async (req, res) => {
       settings[field] = req.body[field];
     }
   }
+  settings.stampDefaultsVersion = 2;
   settings.updatedBy = req.user._id;
   await settings.save();
 

@@ -96,12 +96,12 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
     authorizedSignatoryName: {
       type: String,
       trim: true,
-      default: 'Authorized Signatory',
+      default: 'D.VENKATA LAKSHMI',
     },
     authorizedSignatoryDesignation: {
       type: String,
       trim: true,
-      default: '',
+      default: 'Authorized Signatory',
     },
     signatureUrl: {
       type: String,
@@ -112,6 +112,37 @@ const companyDocumentSettingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: '',
+    },
+    stampText: {
+      type: String,
+      trim: true,
+      default: 'Satya Sai Electricals Miryalaguda',
+    },
+    stampUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    stampPublicId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    showStampOnQuotation: {
+      type: Boolean,
+      default: true,
+    },
+    showStampOnProforma: {
+      type: Boolean,
+      default: true,
+    },
+    showStampOnInvoice: {
+      type: Boolean,
+      default: true,
+    },
+    stampDefaultsVersion: {
+      type: Number,
+      default: 0,
     },
     headerText: {
       type: String,

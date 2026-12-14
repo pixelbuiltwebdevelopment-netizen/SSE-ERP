@@ -138,7 +138,7 @@ const Sidebar = ({ isOpen = false, onClose, isCollapsed, onToggleCollapse, isMob
           {/* Logo Brand Emblem */}
           <div className="sse-sidebar-logo-container">
             <img
-              src="/logo.png"
+              src="/sse-logo-orange.png"
               alt="SSE Logo"
             />
           </div>
