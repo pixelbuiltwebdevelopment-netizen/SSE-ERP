@@ -180,7 +180,7 @@ const BillingCustomersPage = () => {
                   <tr key={c._id}>
                     <td className="font-monospace fw-bold small text-primary">{c.customerCode}</td>
                     <td>
-                      <div className="fw-semibold">{c.customerName}</div>
+                      <div className="fw-semibold">{c.customerName || '—'}</div>
                       <small className="text-muted text-truncate d-block" style={{ maxWidth: '240px' }}>
                         {c.billingAddress || '—'}
                       </small>
@@ -190,7 +190,7 @@ const BillingCustomersPage = () => {
                     </td>
                     <td className="small">
                       <div>{c.contactPerson || '—'}</div>
-                      <div className="text-muted">{c.mobile} {c.email ? `• ${c.email}` : ''}</div>
+                      <div className="text-muted">{c.mobile || '—'} {c.email ? `• ${c.email}` : ''}</div>
                     </td>
                     <td className="small font-monospace">
                       <div>{c.gstin || 'Unregistered'}</div>

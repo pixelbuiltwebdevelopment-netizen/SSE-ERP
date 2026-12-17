@@ -1,11 +1,53 @@
 import React, { useState } from 'react';
-import { User, Lock, Shield, Mail, Phone, CheckCircle2, AlertCircle } from 'lucide-react';
+import { User, Lock, Shield, Mail, Phone, CheckCircle2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { authApi } from '../../api/authApi';
 import { useDispatch } from 'react-redux';
 import { fetchCurrentUser } from '../../store/slices/authSlice';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
+
+/** Password input with an inline visibility toggle button. */
+const PasswordField = ({
+  id,
+  label,
+  placeholder,
+  value,
+  onChange,
+  visible,
+  onToggleVisibility,
+  minLength,
+  className = 'mb-3',
+}) => (
+  <div className={className}>
+    <label className="erp-label" htmlFor={id}>
+      {label}
+    </label>
+    <div className="position-relative">
+      <input
+        id={id}
+        type={visible ? 'text' : 'password'}
+        className="erp-input"
+        style={{ paddingRight: '2.6rem' }}
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        required
+        minLength={minLength}
+      />
+      <button
+        type="button"
+        className="btn btn-link position-absolute top-50 translate-middle-y border-0 p-0 shadow-none d-flex align-items-center justify-content-center"
+        style={{ right: '0.75rem', width: '28px', height: '28px', textDecoration: 'none' }}
+        onClick={onToggleVisibility}
+        aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+        title={visible ? 'Hide password' : 'Show password'}
+      >
+        {visible ? <EyeOff size={16} color="#94a3b8" /> : <Eye size={16} color="#94a3b8" />}
+      </button>
+    </div>
+  </div>
+);
 
 const SettingsPage = () => {
   const { user } = useAuth();
@@ -25,9 +67,18 @@ const SettingsPage = () => {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState({
+    old: false,
+    new: false,
+    confirm: false,
+  });
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordMessage, setPasswordMessage] = useState('');
+
+  const togglePasswordVisibility = (field) => {
+    setShowPasswords((prev) => ({ ...prev, [field]: !prev[field] }));
+  };
 
   const handleProfileSubmit = async (e) => {
     e.preventDefault();
@@ -67,6 +118,7 @@ const SettingsPage = () => {
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setShowPasswords({ old: false, new: false, confirm: false });
     } catch (err) {
       setPasswordError(err.response?.data?.message || 'Failed to change password. Verify your current password.');
     } finally {
@@ -224,42 +276,37 @@ const SettingsPage = () => {
           )}
 
           <form onSubmit={handlePasswordSubmit}>
-            <div className="mb-3">
-              <label className="erp-label">Current Password</label>
-              <input
-                type="password"
-                className="erp-input"
-                placeholder="Enter existing password"
-                value={oldPassword}
-                onChange={(e) => setOldPassword(e.target.value)}
-                required
-              />
-            </div>
+            <PasswordField
+              id="settingsCurrentPassword"
+              label="Current Password"
+              placeholder="Enter existing password"
+              value={oldPassword}
+              onChange={(e) => setOldPassword(e.target.value)}
+              visible={showPasswords.old}
+              onToggleVisibility={() => togglePasswordVisibility('old')}
+            />
 
-            <div className="mb-3">
-              <label className="erp-label">New Password</label>
-              <input
-                type="password"
-                className="erp-input"
-                placeholder="Min 6 characters"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                minLength={6}
-              />
-            </div>
+            <PasswordField
+              id="settingsNewPassword"
+              label="New Password"
+              placeholder="Min 6 characters"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              visible={showPasswords.new}
+              onToggleVisibility={() => togglePasswordVisibility('new')}
+              minLength={6}
+            />
 
-            <div className="mb-4">
-              <label className="erp-label">Confirm New Password</label>
-              <input
-                type="password"
-                className="erp-input"
-                placeholder="Re-enter new password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-            </div>
+            <PasswordField
+              id="settingsConfirmPassword"
+              label="Confirm New Password"
+              placeholder="Re-enter new password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              visible={showPasswords.confirm}
+              onToggleVisibility={() => togglePasswordVisibility('confirm')}
+              className="mb-4"
+            />
 
             <div className="d-flex justify-content-end">
               <button

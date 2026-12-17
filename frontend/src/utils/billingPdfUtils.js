@@ -204,10 +204,15 @@ const drawRupeeAmountRight = (doc, amount, rightX, y, { fontSize = 8.5, color = 
 const drawPageWatermark = (doc, logoAsset, pageWidth, pageHeight) => {
   if (!logoAsset?.watermarkDataUrl) return;
   try {
-    const maxDim = 370;
+    const maxW = pageWidth - 52;
+    const maxH = pageHeight * 0.5;
     const ratio = (logoAsset.width || 1) / (logoAsset.height || 1);
-    const wmW = ratio >= 1 ? maxDim : maxDim * ratio;
-    const wmH = ratio >= 1 ? maxDim / ratio : maxDim;
+    let wmW = maxW;
+    let wmH = wmW / ratio;
+    if (wmH > maxH) {
+      wmH = maxH;
+      wmW = wmH * ratio;
+    }
     const x = (pageWidth - wmW) / 2;
     const y = (pageHeight - wmH) / 2;
     doc.addImage(logoAsset.watermarkDataUrl, 'PNG', x, y, wmW, wmH);
@@ -464,17 +469,13 @@ export const buildCommercialDocumentPDF = async ({
       ? '/sse-logo-orange.png'
       : effectiveSettings.logoUrl;
 
-  const isStampV2 = Number(effectiveSettings.stampDefaultsVersion || 0) >= 2;
-  const shouldShowStamp = isQuotation
-    ? effectiveSettings.showStampOnQuotation !== false
-    : isProforma
-    ? (isStampV2 ? effectiveSettings.showStampOnProforma !== false : true)
-    : (isStampV2 ? effectiveSettings.showStampOnInvoice !== false : true);
+  const shouldShowStamp = documentData.showStamp !== false;
+  const shouldShowSignature = documentData.showSignature !== false;
 
-  // Load logo (+ transparent watermark), signature, optional stamp, and generate UPI QR
+  // Load logo (+ transparent watermark), optional signature, optional stamp, and generate UPI QR
   const [logoAsset, sigAsset, stampAsset] = await Promise.all([
-    loadImageAsset(effectiveLogoUrl, { makeWatermark: true, watermarkAlpha: 0.11 }),
-    loadImageAsset(effectiveSettings.signatureUrl || ''),
+    loadImageAsset(effectiveLogoUrl, { makeWatermark: true, watermarkAlpha: 0.08 }),
+    shouldShowSignature ? loadImageAsset(effectiveSettings.signatureUrl || '') : Promise.resolve(null),
     shouldShowStamp && effectiveSettings.stampUrl
       ? loadImageAsset(effectiveSettings.stampUrl)
       : Promise.resolve(null),
@@ -520,16 +521,21 @@ export const buildCommercialDocumentPDF = async ({
   }
 
   // Logo on top-right below copy label
-  const logoBoxSize = 82;
-  const logoX = pageWidth - marginX - logoBoxSize;
+  const logoBoxW = 104;
+  const logoBoxH = 74;
+  const logoX = pageWidth - marginX - logoBoxW;
   const logoY = 36;
   if (logoAsset?.dataUrl) {
     try {
       const ratio = (logoAsset.width || 1) / (logoAsset.height || 1);
-      const lw = ratio >= 1 ? logoBoxSize : logoBoxSize * ratio;
-      const lh = ratio >= 1 ? logoBoxSize / ratio : logoBoxSize;
-      const lx = logoX + (logoBoxSize - lw) / 2;
-      const ly = logoY + (logoBoxSize - lh) / 2;
+      let lw = logoBoxW;
+      let lh = lw / ratio;
+      if (lh > logoBoxH) {
+        lh = logoBoxH;
+        lw = lh * ratio;
+      }
+      const lx = logoX + (logoBoxW - lw) / 2;
+      const ly = logoY + (logoBoxH - lh) / 2;
       doc.addImage(logoAsset.dataUrl, 'PNG', lx, ly, lw, lh);
     } catch {
       // ignore invalid logo
@@ -537,7 +543,7 @@ export const buildCommercialDocumentPDF = async ({
   }
 
   // Company Legal Name (Uppercased Bold)
-  const leftHeaderMaxW = contentWidth - logoBoxSize - 16;
+  const leftHeaderMaxW = contentWidth - logoBoxW - 16;
   let hy = 48;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
@@ -620,7 +626,7 @@ export const buildCommercialDocumentPDF = async ({
     hy += 11;
   }
 
-  let cursorY = Math.max(hy + 6, logoY + logoBoxSize + 10);
+  let cursorY = Math.max(hy + 6, logoY + logoBoxH + 10);
 
   // ── 2. DOCUMENT METADATA ROW (3 Columns) ──
   const docNumLabel = isInvoice
@@ -843,8 +849,69 @@ export const buildCommercialDocumentPDF = async ({
     extraShipH = Math.max(0, (shipWrapped.length - 1) * 10);
   }
 
+  const refText = String(documentData.reference || '').trim();
+  const shouldShowRefBox = Boolean(documentData.showRefBox || refText);
+  const refBoxTopY = c3Y - 2;
+  let refBoxBottomY = refBoxTopY;
+
+  if (shouldShowRefBox) {
+    const boxPadX = 7;
+    const boxInnerW = colW3 - boxPadX * 2;
+    const refPrefix = 'Ref:';
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    const refPrefixW = doc.getTextWidth(refPrefix);
+
+    let refLines = [];
+    if (refText) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      refLines = doc.splitTextToSize(`${refPrefix} ${refText}`, boxInnerW);
+    }
+
+    const lineCount = Math.max(1, refLines.length);
+    const refBoxH = Math.max(30, 15 + lineCount * 11);
+    refBoxBottomY = refBoxTopY + refBoxH;
+
+    doc.saveGraphicsState?.();
+    doc.setDrawColor(168, 168, 168);
+    doc.setLineWidth(0.75);
+    doc.roundedRect(col3X, refBoxTopY, colW3, refBoxH, 3, 3, 'D');
+    doc.restoreGraphicsState?.();
+
+    const textStartY = refBoxTopY + 14;
+    if (refLines.length === 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(...INK_DARK);
+      doc.text(refPrefix, col3X + boxPadX, textStartY);
+    } else {
+      refLines.forEach((line, idx) => {
+        const ly = textStartY + idx * 11;
+        if (idx === 0 && line.startsWith(refPrefix)) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.2);
+          doc.setTextColor(...INK_DARK);
+          doc.text(refPrefix, col3X + boxPadX, ly);
+          const rest = line.slice(refPrefix.length);
+          if (rest) {
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(...INK_BODY);
+            doc.text(rest, col3X + boxPadX + refPrefixW, ly);
+          }
+        } else {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.2);
+          doc.setTextColor(...INK_BODY);
+          doc.text(line, col3X + boxPadX, ly);
+        }
+      });
+    }
+  }
+
   if (invoiceStatusMeta) {
-    const statusY = cursorY - 2;
+    const statusY = shouldShowRefBox ? Math.max(cursorY - 2, refBoxBottomY + 14) : cursorY - 2;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(...INK_BODY);
@@ -871,7 +938,13 @@ export const buildCommercialDocumentPDF = async ({
     doc.setTextColor(...INK_DARK);
   }
 
-  cursorY += (invoiceStatusMeta ? 12 : 10) + extraShipH;
+  const leftBottomY = cursorY + (invoiceStatusMeta && !shouldShowRefBox ? 12 : 10) + extraShipH;
+  const rightBottomY = shouldShowRefBox
+    ? invoiceStatusMeta
+      ? Math.max(cursorY - 2, refBoxBottomY + 14) + 12
+      : refBoxBottomY + 10
+    : 0;
+  cursorY = Math.max(leftBottomY, rightBottomY);
 
   // ── 4. LINE ITEMS TABLE (Transparent cells so watermark shines through, Royal Blue top/bottom header rules) ──
   const items = documentData.items || [];
@@ -880,32 +953,38 @@ export const buildCommercialDocumentPDF = async ({
     items.some((it) => Number(it.discountPercentage || 0) > 0 || Number(it.discountAmount || 0) > 0) ||
     Number(documentData.totalItemDiscount || 0) > 0;
 
-  const vc = (isProforma && documentData.visibleColumns) || {};
-  const showBrandCat = !isProforma || vc.brandCat !== false;
-  const showHsn = !isProforma || vc.hsn !== false;
-  const showQty = !isProforma || vc.qty !== false;
-  const showUnit = !isProforma || vc.unit !== false;
+  const vc = documentData.visibleColumns || null;
+  const hasVc = Boolean(vc && Object.keys(vc).length > 0);
+  const showBrandCat = hasVc ? vc.brandCat !== false : true;
+  const showHsn = hasVc ? vc.hsn !== false : true;
+  const showQty = hasVc ? vc.qty !== false : true;
+  const showUnit = hasVc ? vc.unit !== false : true;
   const showQtyUnit = showQty || showUnit;
-  const showRate = !isProforma || vc.rate !== false;
-  const showDisc = isProforma ? vc.disc === true : hasItemDiscount;
-  const showGst = !isWithoutGst && (!isProforma || vc.gst !== false);
-  const showTotal = !isProforma || vc.lineTotal !== false;
-  const showTaxable = !isWithoutGst && showRate && showGst;
-  const hasAnyPricing = showRate || showDisc || showGst || showTotal;
+  const showLp = hasVc
+    ? (vc.lp !== undefined ? vc.lp !== false : vc.rate !== false)
+    : true;
+  const showDisc = hasVc ? vc.disc === true : hasItemDiscount;
+  const showRate = hasVc ? vc.rate !== false : hasItemDiscount;
+  const showGst = !isWithoutGst && (hasVc ? vc.gst !== false : true);
+  const showTotal = hasVc ? vc.lineTotal !== false : true;
+  const showTaxable = !isWithoutGst && (showLp || showRate) && showGst;
+  const hasAnyPricing = showLp || showRate || showDisc || showGst || showTotal;
 
+  const isDenseCols = showLp && showDisc && showRate;
   const colDefs = [
-    { key: 'sno', label: '#', weight: 22, halign: 'left' },
-    { key: 'desc', label: 'Item', weight: 196, halign: 'left' },
+    { key: 'sno', label: 'SNO', weight: 30, halign: 'left' },
+    { key: 'desc', label: 'Item', weight: isDenseCols ? 162 : 186, halign: 'left' },
   ];
-  if (showRate) colDefs.push({ key: 'rate', label: 'Rate / Item', weight: 74, halign: 'right' });
+  if (showLp) colDefs.push({ key: 'lp', label: 'LP', weight: isDenseCols ? 58 : 70, halign: 'right' });
   if (showQtyUnit) {
     const qtyLabel = showQty && showUnit ? 'Qty' : showQty ? 'Wanted Qty' : 'Unit';
-    colDefs.push({ key: 'qtyUnit', label: qtyLabel, weight: 50, halign: 'right' });
+    colDefs.push({ key: 'qtyUnit', label: qtyLabel, weight: 48, halign: 'right' });
   }
-  if (showDisc) colDefs.push({ key: 'disc', label: 'Disc', weight: 40, halign: 'right' });
-  if (showTaxable) colDefs.push({ key: 'taxable', label: 'Taxable Value', weight: 78, halign: 'right' });
-  if (showGst) colDefs.push({ key: 'gst', label: 'Tax Amount', weight: 72, halign: 'right' });
-  if (showTotal) colDefs.push({ key: 'total', label: 'Amount', weight: 78, halign: 'right' });
+  if (showDisc) colDefs.push({ key: 'disc', label: 'Disc', weight: 38, halign: 'right' });
+  if (showRate) colDefs.push({ key: 'netRate', label: 'Rate', weight: isDenseCols ? 58 : 70, halign: 'right' });
+  if (showTaxable) colDefs.push({ key: 'taxable', label: 'Taxable Value', weight: isDenseCols ? 68 : 78, halign: 'right' });
+  if (showGst) colDefs.push({ key: 'gst', label: 'Tax Amount', weight: isDenseCols ? 66 : 72, halign: 'right' });
+  if (showTotal) colDefs.push({ key: 'total', label: 'Amount', weight: isDenseCols ? 68 : 78, halign: 'right' });
 
   const totalWeight = colDefs.reduce((s, c) => s + c.weight, 0) || 1;
   const tableHead = [colDefs.map((c) => c.label)];
@@ -956,13 +1035,18 @@ export const buildCommercialDocumentPDF = async ({
           return String(idx + 1);
         case 'desc':
           return [titleText, ...subLines].join('\n');
-        case 'rate':
+        case 'lp':
           return formatNumIN(item.unitPrice || 0);
         case 'qtyUnit':
           if (showQty && showUnit) return `${item.quantity} ${(item.unit || 'NOS').toUpperCase()}`;
           return showQty ? `${item.quantity}` : `${(item.unit || 'NOS').toUpperCase()}`;
         case 'disc':
           return `${Number(item.discountPercentage || 0).toFixed(1)}%`;
+        case 'netRate': {
+          const lp = Number(item.unitPrice) || 0;
+          const discPct = Math.max(0, Math.min(100, Number(item.discountPercentage) || 0));
+          return formatNumIN(lp * (1 - discPct / 100));
+        }
         case 'taxable':
           return formatNumIN(item.taxableAmount || 0);
         case 'gst':
@@ -1312,7 +1396,7 @@ export const buildCommercialDocumentPDF = async ({
     afterTableY += 14;
   }
 
-  // ── 6. PAY USING UPI QR + BANK DETAILS + STAMP + AUTHORIZED SIGNATORY ──
+  // ── 6. PAY USING UPI QR + BANK DETAILS + OPTIONAL STAMP + AUTHORIZED SIGNATORY ──
   const hasBank = Boolean(bank.bankName || bank.accountNumber || bank.ifscCode || bank.branch);
   const paymentRowH = Math.max(upiQrUrl ? 88 : 78, 84);
   ensureSpace(paymentRowH + 14);
@@ -1363,8 +1447,17 @@ export const buildCommercialDocumentPDF = async ({
     });
   }
 
-  // Right: Stamp (on Quotation / enabled docs) + For Company + Signature + Authorized Signatory
+  // Right: Optional Stamp and Authorized Signatory Block (always keep signatory label, line, name & designation)
   const sigRightX = pageWidth - marginX;
+  if (stampDataUrl) {
+    try {
+      const stampX = sigRightX - 208;
+      doc.addImage(stampDataUrl, 'PNG', stampX, payRowStartY + 6, 64, 64);
+    } catch {
+      // ignore invalid stamp image
+    }
+  }
+
   const rawSignatoryName = (effectiveSettings.authorizedSignatoryName || '').trim();
   const signatoryName =
     !rawSignatoryName || rawSignatoryName === 'Authorized Signatory'
@@ -1376,36 +1469,30 @@ export const buildCommercialDocumentPDF = async ({
       : 'Authorized Signatory'
   ).trim();
 
-  if (stampDataUrl) {
-    try {
-      doc.addImage(stampDataUrl, 'PNG', sigRightX - 208, payRowStartY + 6, 64, 64);
-    } catch {
-      // ignore invalid stamp image
-    }
-  }
-
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.3);
   doc.setTextColor(...INK_DARK);
   doc.text(`For ${companyName.toUpperCase()}`, sigRightX, payRowStartY + 6, { align: 'right' });
 
-  if (sigAsset?.dataUrl) {
-    try {
-      const maxSigW = 92;
-      const maxSigH = 34;
-      const sRatio = (sigAsset.width || 2) / (sigAsset.height || 1);
-      let sw = maxSigW;
-      let sh = sw / sRatio;
-      if (sh > maxSigH) {
-        sh = maxSigH;
-        sw = sh * sRatio;
+  if (shouldShowSignature) {
+    if (sigAsset?.dataUrl) {
+      try {
+        const maxSigW = 92;
+        const maxSigH = 34;
+        const sRatio = (sigAsset.width || 2) / (sigAsset.height || 1);
+        let sw = maxSigW;
+        let sh = sw / sRatio;
+        if (sh > maxSigH) {
+          sh = maxSigH;
+          sw = sh * sRatio;
+        }
+        doc.addImage(sigAsset.dataUrl, 'PNG', sigRightX - sw, payRowStartY + 12, sw, sh);
+      } catch {
+        drawStylizedSignature(doc, signatoryName, sigRightX, payRowStartY + 35, 'right');
       }
-      doc.addImage(sigAsset.dataUrl, 'PNG', sigRightX - sw, payRowStartY + 12, sw, sh);
-    } catch {
+    } else {
       drawStylizedSignature(doc, signatoryName, sigRightX, payRowStartY + 35, 'right');
     }
-  } else {
-    drawStylizedSignature(doc, signatoryName, sigRightX, payRowStartY + 35, 'right');
   }
 
   doc.setDrawColor(...BORDER_GRAY);

@@ -53,10 +53,10 @@
 }
 
 .sse-sidebar-logo-container {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: #ffffff;
+  width: 54px;
+  height: 38px;
+  border-radius: 8px;
+  background: #000000;
   border: 1.5px solid rgba(0, 194, 255, 0.35);
   display: flex;
   align-items: center;
@@ -64,13 +64,14 @@
   flex-shrink: 0;
   box-shadow: 0 0 15px rgba(0, 194, 255, 0.2);
   padding: 2px;
+  overflow: hidden;
 }
 
 .sse-sidebar-logo-container img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
 /* Section Header (Icon, uppercase title, extending divider line) */

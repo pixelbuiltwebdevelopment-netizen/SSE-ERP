@@ -38,6 +38,7 @@ const {
   getQuotationById,
   createQuotation,
   updateQuotation,
+  deleteQuotation,
   updateQuotationStatus,
   duplicateQuotation,
   convertQuotationToInvoice,
@@ -46,6 +47,7 @@ const {
   getProformaInvoiceById,
   createProformaInvoice,
   updateProformaInvoice,
+  deleteProformaInvoice,
   updateProformaInvoiceStatus,
   updateProformaStockTracking,
   duplicateProformaInvoice,
@@ -54,6 +56,7 @@ const {
   getInvoiceById,
   createInvoice,
   updateInvoice,
+  deleteInvoice,
   issueInvoice,
   cancelInvoice,
   getPayments,
@@ -139,6 +142,7 @@ router.get('/quotations', getQuotations);
 router.get('/quotations/:id', getQuotationById);
 router.post('/quotations', createQuotation);
 router.put('/quotations/:id', updateQuotation);
+router.delete('/quotations/:id', deleteQuotation);
 router.patch('/quotations/:id/status', updateQuotationStatus);
 router.post('/quotations/:id/duplicate', duplicateQuotation);
 router.post('/quotations/:id/convert-to-invoice', convertQuotationToInvoice);
@@ -149,6 +153,7 @@ router.get('/proforma-invoices', getProformaInvoices);
 router.get('/proforma-invoices/:id', getProformaInvoiceById);
 router.post('/proforma-invoices', createProformaInvoice);
 router.put('/proforma-invoices/:id', updateProformaInvoice);
+router.delete('/proforma-invoices/:id', deleteProformaInvoice);
 router.patch('/proforma-invoices/:id/status', updateProformaInvoiceStatus);
 router.patch('/proforma-invoices/:id/stock-tracking', updateProformaStockTracking);
 router.post('/proforma-invoices/:id/duplicate', duplicateProformaInvoice);
@@ -159,6 +164,7 @@ router.get('/invoices', getInvoices);
 router.get('/invoices/:id', getInvoiceById);
 router.post('/invoices', createInvoice);
 router.put('/invoices/:id', updateInvoice);
+router.delete('/invoices/:id', deleteInvoice);
 router.post('/invoices/:id/issue', issueInvoice);
 router.post('/invoices/:id/cancel', cancelInvoice);
 

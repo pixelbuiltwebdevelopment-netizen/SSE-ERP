@@ -162,6 +162,21 @@ const invoiceSchema = new mongoose.Schema(
     },
     termsAndConditions: { type: String, default: '' },
     notes: { type: String, default: '' },
+    visibleColumns: {
+      brandCat: { type: Boolean, default: true },
+      hsn: { type: Boolean, default: true },
+      qty: { type: Boolean, default: true },
+      unit: { type: Boolean, default: true },
+      lp: { type: Boolean, default: true },
+      disc: { type: Boolean, default: false },
+      rate: { type: Boolean, default: true },
+      gst: { type: Boolean, default: true },
+      lineTotal: { type: Boolean, default: true },
+    },
+    reference: { type: String, trim: true, default: '' },
+    showRefBox: { type: Boolean, default: false },
+    showStamp: { type: Boolean, default: true },
+    showSignature: { type: Boolean, default: true },
     amendmentHistory: [
       {
         amendedAt: { type: Date, default: Date.now },

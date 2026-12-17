@@ -11,8 +11,8 @@ const billingCustomerSchema = new mongoose.Schema(
     },
     customerName: {
       type: String,
-      required: [true, 'Customer / Company name is required'],
       trim: true,
+      default: '',
       index: true,
     },
     contactPerson: {
@@ -22,8 +22,8 @@ const billingCustomerSchema = new mongoose.Schema(
     },
     mobile: {
       type: String,
-      required: [true, 'Mobile number is required'],
       trim: true,
+      default: '',
       index: true,
     },
     email: {

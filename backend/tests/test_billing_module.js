@@ -16,6 +16,7 @@ const { parseAndPreviewWorkbook, inferSheetProfile } = require('../services/exce
 const requireSuperAdmin = require('../middleware/superAdminMiddleware');
 const BillingProduct = require('../models/BillingProduct');
 const BillingCustomer = require('../models/BillingCustomer');
+const Quotation = require('../models/Quotation');
 const Invoice = require('../models/Invoice');
 const ProformaInvoice = require('../models/ProformaInvoice');
 const CompanyDocumentSettings = require('../models/CompanyDocumentSettings');
@@ -26,9 +27,14 @@ const AuditLog = require('../models/AuditLog');
 const {
   getCustomerLedger,
   getCustomers,
+  createQuotation,
+  deleteQuotation,
   createProformaInvoice,
+  deleteProformaInvoice,
   updateProformaStockTracking,
   convertProformaToInvoice,
+  createInvoice,
+  deleteInvoice,
 } = require('../controllers/billingCommercialController');
 const { bulkEditProducts } = require('../controllers/billingProductController');
 
@@ -402,6 +408,10 @@ async function runTests() {
           proformaDate: '2026-11-29',
           validUntil: '2026-12-14',
           buyerPoNumber: 'PO-BUY-108',
+          reference: 'ENQ-2026-44',
+          showRefBox: true,
+          showStamp: true,
+          showSignature: false,
           paymentTerms: '100% Advance / Against PI',
           deliveryTerms: 'Ex-Works',
           pricingMode: 'TAX_EXCLUSIVE',
@@ -427,6 +437,10 @@ async function runTests() {
 
   assert.strictEqual(createdPiPayload.proformaNumber, 'PI-2026-0001');
   assert.strictEqual(createdPiPayload.buyerPoNumber, 'PO-BUY-108');
+  assert.strictEqual(createdPiPayload.reference, 'ENQ-2026-44');
+  assert.strictEqual(createdPiPayload.showRefBox, true);
+  assert.strictEqual(createdPiPayload.showStamp, true);
+  assert.strictEqual(createdPiPayload.showSignature, false);
   assert.strictEqual(createdPiPayload.status, 'Issued');
   assert.strictEqual(createdPiPayload.customerSnapshot.customerName, 'Deccan Switchgear Buyer Pvt Ltd');
   assert.strictEqual(piRes.data.grandTotal, 10620); // 2 * 5000 = 10000 - 10% = 9000 + 18% GST (1620) = 10620
@@ -454,6 +468,10 @@ async function runTests() {
   AuditLog.create = origPiAudit;
 
   assert.strictEqual(createdInvPayload.invoiceNumber, 'INV-2026-0001');
+  assert.strictEqual(createdInvPayload.reference, 'ENQ-2026-44');
+  assert.strictEqual(createdInvPayload.showRefBox, true);
+  assert.strictEqual(createdInvPayload.showStamp, true);
+  assert.strictEqual(createdInvPayload.showSignature, false);
   assert.strictEqual(createdInvPayload.status, 'Draft');
   assert.strictEqual(createdInvPayload.paymentStatus, 'Unpaid');
   assert.strictEqual(createdInvPayload.grandTotal, 10620);
@@ -591,6 +609,211 @@ async function runTests() {
   assert.strictEqual(trackedPi.totalReceivedQty, 15);
   assert.strictEqual(trackedPi.stockArrivalHistory.length, 2);
   console.log('[PASS] Proforma column customization & stock arrival tracking verified.\n');
+
+  // 11. Quotation & Direct Invoice Ref Box and Stamp/Signature Defaults Verification
+  console.log('--- 11. Quotation & Invoice Ref Box, Stamp & Signature Defaults ---');
+  const origDocCustFind = BillingCustomer.findById;
+  const origDocSettingsFind = CompanyDocumentSettings.findOne;
+  const origDocCounter = BillingCounter.getNextSequence;
+  const origQtnCreate = Quotation.create;
+  const origInvCreate2 = Invoice.create;
+  const origDocAudit = AuditLog.create;
+
+  let createdQtnPayload = null;
+  let createdDirectInvPayload = null;
+
+  BillingCustomer.findById = () => ({
+    lean: async () => ({
+      _id: 'cust1',
+      customerCode: 'CUST-0001',
+      customerName: 'SSE Client',
+      mobile: '9999999999',
+      state: 'Telangana',
+      stateCode: '36',
+    }),
+  });
+  CompanyDocumentSettings.findOne = async () => ({
+    state: 'Telangana',
+    stateCode: '36',
+    quotationPrefix: 'QTN',
+    invoicePrefix: 'INV',
+    defaultQuotationTerms: 'Valid for 15 days.',
+    defaultInvoiceTerms: 'Standard terms.',
+  });
+  BillingCounter.getNextSequence = async () => 7;
+  Quotation.create = async (doc) => {
+    createdQtnPayload = doc;
+    return { ...doc, _id: 'qtn7' };
+  };
+  Invoice.create = async (doc) => {
+    createdDirectInvPayload = doc;
+    return { ...doc, _id: 'inv7' };
+  };
+  AuditLog.create = async () => ({});
+
+  await new Promise((resolve, reject) => {
+    createQuotation(
+      {
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          customerId: 'cust1',
+          quotationDate: '2026-11-30',
+          validUntil: '2026-12-15',
+          reference: 'Verbal Enquiry - Mr. Rao',
+          visibleColumns: { lp: false, disc: false, rate: true },
+          items: [{ productName: 'MNX 9', quantity: 1, unitPrice: 1550, discountPercentage: 47, gstPercentage: 18 }],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  await new Promise((resolve, reject) => {
+    createInvoice(
+      {
+        user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' },
+        headers: {},
+        socket: {},
+        body: {
+          customerId: 'cust1',
+          invoiceDate: '2026-12-01',
+          dueDate: '2026-12-31',
+          showStamp: false,
+          showSignature: false,
+          items: [{ productName: 'MNX 9', quantity: 1, unitPrice: 1550, discountPercentage: 0, gstPercentage: 18 }],
+        },
+      },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  BillingCustomer.findById = origDocCustFind;
+  CompanyDocumentSettings.findOne = origDocSettingsFind;
+  BillingCounter.getNextSequence = origDocCounter;
+  Quotation.create = origQtnCreate;
+  Invoice.create = origInvCreate2;
+  AuditLog.create = origDocAudit;
+
+  assert.strictEqual(createdQtnPayload.reference, 'Verbal Enquiry - Mr. Rao');
+  assert.strictEqual(createdQtnPayload.showRefBox, true);
+  assert.strictEqual(createdQtnPayload.showStamp, true);
+  assert.strictEqual(createdQtnPayload.showSignature, true);
+  assert.strictEqual(createdQtnPayload.visibleColumns.lp, false);
+  assert.strictEqual(createdQtnPayload.visibleColumns.disc, false);
+  assert.strictEqual(createdQtnPayload.visibleColumns.rate, true);
+
+  assert.strictEqual(createdDirectInvPayload.reference, '');
+  assert.strictEqual(createdDirectInvPayload.showRefBox, false);
+  assert.strictEqual(createdDirectInvPayload.showStamp, false);
+  assert.strictEqual(createdDirectInvPayload.showSignature, false);
+  assert.strictEqual(createdDirectInvPayload.visibleColumns.lp, true);
+  assert.strictEqual(createdDirectInvPayload.visibleColumns.rate, true);
+  console.log('[PASS] Quotation & Invoice Ref box, Stamp & Signature defaults verified.\n');
+
+  // 12. Delete Quotation, Proforma Invoice & Invoice Verification
+  console.log('--- 12. Delete Quotation, Proforma Invoice & Invoice ---');
+  const origQtnFind = Quotation.findById;
+  const origPiFindDel = ProformaInvoice.findById;
+  const origInvFindDel = Invoice.findById;
+  const origPiUpd = ProformaInvoice.updateMany;
+  const origInvUpd = Invoice.updateMany;
+  const origQtnUpd = Quotation.updateMany;
+  const origPayCount = BillingPayment.countDocuments;
+  const origPayDel = BillingPayment.deleteMany;
+  const origDelAudit = AuditLog.create;
+
+  let qtnDeleted = false;
+  let piDeleted = false;
+  let invDeleted = false;
+
+  Quotation.findById = async () => ({
+    _id: 'qtn-del-1',
+    quotationNumber: 'QTN-2026-0099',
+    deleteOne: async () => { qtnDeleted = true; },
+  });
+  ProformaInvoice.findById = async () => ({
+    _id: 'pi-del-1',
+    proformaNumber: 'PI-2026-0099',
+    deleteOne: async () => { piDeleted = true; },
+  });
+  ProformaInvoice.updateMany = async () => ({});
+  Invoice.updateMany = async () => ({});
+  Quotation.updateMany = async () => ({});
+  BillingPayment.deleteMany = async () => ({});
+  AuditLog.create = async () => ({});
+
+  await new Promise((resolve, reject) => {
+    deleteQuotation(
+      { params: { id: 'qtn-del-1' }, user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' }, headers: {}, socket: {} },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+  await new Promise((resolve, reject) => {
+    deleteProformaInvoice(
+      { params: { id: 'pi-del-1' }, user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' }, headers: {}, socket: {} },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  // Unpaid invoice deletes cleanly
+  Invoice.findById = async () => ({
+    _id: 'inv-del-1',
+    invoiceNumber: 'INV-2026-0099',
+    totalPaid: 0,
+    deleteOne: async () => { invDeleted = true; },
+  });
+  BillingPayment.countDocuments = async () => 0;
+
+  await new Promise((resolve, reject) => {
+    deleteInvoice(
+      { params: { id: 'inv-del-1' }, user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' }, headers: {}, socket: {} },
+      { status: () => ({ json: (body) => resolve(body) }) },
+      (err) => { if (err) reject(err); }
+    );
+  });
+
+  // Paid invoice must block deletion
+  Invoice.findById = async () => ({
+    _id: 'inv-paid-1',
+    invoiceNumber: 'INV-2026-0100',
+    totalPaid: 500,
+    deleteOne: async () => {},
+  });
+  BillingPayment.countDocuments = async () => 1;
+
+  let paidBlocked = false;
+  await new Promise((resolve) => {
+    deleteInvoice(
+      { params: { id: 'inv-paid-1' }, user: { _id: 'admin1', name: 'Admin', email: 'admin@erp.com' }, headers: {}, socket: {} },
+      { status: () => ({ json: () => resolve() }) },
+      (err) => {
+        if (err && err.statusCode === 400) paidBlocked = true;
+        resolve();
+      }
+    );
+  });
+
+  Quotation.findById = origQtnFind;
+  ProformaInvoice.findById = origPiFindDel;
+  Invoice.findById = origInvFindDel;
+  ProformaInvoice.updateMany = origPiUpd;
+  Invoice.updateMany = origInvUpd;
+  Quotation.updateMany = origQtnUpd;
+  BillingPayment.countDocuments = origPayCount;
+  BillingPayment.deleteMany = origPayDel;
+  AuditLog.create = origDelAudit;
+
+  assert.strictEqual(qtnDeleted, true);
+  assert.strictEqual(piDeleted, true);
+  assert.strictEqual(invDeleted, true);
+  assert.strictEqual(paidBlocked, true, 'Invoice with recorded payments must not be deletable');
+  console.log('[PASS] Delete Quotation, Proforma Invoice & Invoice (with paid-invoice guard) verified.\n');
 
   console.log('====================================================');
   console.log('ALL BILLING MODULE VERIFICATION CHECKS PASSED!');

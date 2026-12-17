@@ -11,9 +11,6 @@ import {
   Headset,
   Ticket,
   TrendingUp,
-  Monitor,
-  FlaskConical,
-  Settings,
   X,
   HelpCircle,
 } from 'lucide-react';
@@ -48,40 +45,12 @@ const FEATURE_CARDS = [
   },
 ];
 
-const QUICK_ROLES = [
-  {
-    id: 'dev',
-    label: 'Dev Login',
-    icon: Monitor,
-    email: 'executive1@erp.com',
-    pass: 'Exec@123',
-    roleName: 'Field / Dev Exec',
-  },
-  {
-    id: 'test',
-    label: 'Test Login',
-    icon: FlaskConical,
-    email: 'manager@erp.com',
-    pass: 'Manager@123',
-    roleName: 'Sales Manager',
-  },
-  {
-    id: 'admin',
-    label: 'Admin Login',
-    icon: Settings,
-    email: 'admin@erp.com',
-    pass: 'Admin@123',
-    roleName: 'Super Admin',
-  },
-];
-
 const LoginPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
-  const [activeQuickRole, setActiveQuickRole] = useState(null);
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -100,13 +69,6 @@ const LoginPage = () => {
     e.preventDefault();
     if (!email.trim() || !password) return;
     dispatch(loginUser({ email: email.trim(), password }));
-  };
-
-  const handleQuickFill = (role) => {
-    setEmail(role.email);
-    setPassword(role.pass);
-    setActiveQuickRole(role.id);
-    dispatch(clearAuthError());
   };
 
   return (
@@ -178,12 +140,15 @@ const LoginPage = () => {
         {/* MOBILE TOP BANNER (Visible only on < 992px) */}
         <div className="d-lg-none text-center mb-3 pt-2">
           <div
-            className="d-inline-flex align-items-center justify-content-center rounded-circle bg-white shadow-sm mb-2"
+            className="d-inline-flex align-items-center justify-content-center shadow-sm mb-2"
             style={{
-              width: '52px',
-              height: '52px',
-              border: '1.5px solid rgba(0, 82, 204, 0.15)',
+              width: '72px',
+              height: '50px',
+              background: '#000000',
+              borderRadius: '8px',
+              border: '1.5px solid rgba(15, 23, 42, 0.2)',
               padding: '2px',
+              overflow: 'hidden',
             }}
           >
             <img
@@ -193,7 +158,6 @@ const LoginPage = () => {
                 width: '100%',
                 height: '100%',
                 objectFit: 'contain',
-                borderRadius: '50%',
               }}
             />
           </div>
@@ -234,12 +198,15 @@ const LoginPage = () => {
             {/* Top Brand Block */}
             <div className="d-flex align-items-center gap-3 mb-4 mb-xl-5">
               <div
-                className="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0 bg-white shadow-sm"
+                className="d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm"
                 style={{
-                  width: '56px',
-                  height: '56px',
-                  border: '1.5px solid rgba(0, 82, 204, 0.15)',
-                  padding: '3px',
+                  width: '78px',
+                  height: '54px',
+                  background: '#000000',
+                  borderRadius: '9px',
+                  border: '1.5px solid rgba(15, 23, 42, 0.25)',
+                  padding: '2px',
+                  overflow: 'hidden',
                 }}
               >
                 <img
@@ -249,7 +216,6 @@ const LoginPage = () => {
                     width: '100%',
                     height: '100%',
                     objectFit: 'contain',
-                    borderRadius: '50%',
                   }}
                 />
               </div>
@@ -381,12 +347,15 @@ const LoginPage = () => {
               {/* Card Header Brand Icon & Name */}
               <div className="text-center mb-3">
                 <div
-                  className="d-inline-flex align-items-center justify-content-center rounded-circle bg-white shadow-sm mb-2"
+                  className="d-inline-flex align-items-center justify-content-center shadow-sm mb-2"
                   style={{
-                    width: '54px',
-                    height: '54px',
-                    border: '1.5px solid rgba(0, 82, 204, 0.15)',
-                    padding: '3px',
+                    width: '74px',
+                    height: '52px',
+                    background: '#000000',
+                    borderRadius: '9px',
+                    border: '1.5px solid rgba(15, 23, 42, 0.2)',
+                    padding: '2px',
+                    overflow: 'hidden',
                   }}
                 >
                   <img
@@ -396,7 +365,6 @@ const LoginPage = () => {
                       width: '100%',
                       height: '100%',
                       objectFit: 'contain',
-                      borderRadius: '50%',
                     }}
                   />
                 </div>
@@ -583,39 +551,6 @@ const LoginPage = () => {
                 </button>
               </form>
 
-              {/* Or Quick Access Divider */}
-              <div className="d-flex align-items-center my-3">
-                <div className="flex-grow-1" style={{ height: '1px', backgroundColor: '#e2e8f0' }} />
-                <span
-                  className="px-2.5 text-muted fw-semibold text-uppercase"
-                  style={{ fontSize: '10.5px', letterSpacing: '0.08em', color: '#94a3b8' }}
-                >
-                  Or Quick Access
-                </span>
-                <div className="flex-grow-1" style={{ height: '1px', backgroundColor: '#e2e8f0' }} />
-              </div>
-
-              {/* 3 Quick Access Test Buttons in a Neat Row */}
-              <div className="row g-2 mb-3.5">
-                {QUICK_ROLES.map((role) => {
-                  const RoleIcon = role.icon;
-                  const isActive = activeQuickRole === role.id;
-                  return (
-                    <div key={role.id} className="col-4">
-                      <button
-                        type="button"
-                        className={`sse-quick-btn ${isActive ? 'active-quick' : ''}`}
-                        onClick={() => handleQuickFill(role)}
-                        title={`Fill test credentials for ${role.roleName}`}
-                      >
-                        <RoleIcon size={20} color={isActive ? '#0052cc' : '#0066fe'} strokeWidth={2.1} />
-                        <span className="sse-quick-label">{role.label}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
               {/* Security Badge & Copyright Footer */}
               <div className="text-center pt-2">
                 {/* <div
@@ -709,30 +644,16 @@ const LoginPage = () => {
                 <span className="text-muted">IT Helpdesk:</span>
                 <span className="fw-semibold text-dark">support@satyasaielectricals.com</span>
               </div>
-              <div className="mb-1.5 d-flex justify-content-between">
+              <div className="d-flex justify-content-between">
                 <span className="text-muted">HR Operations:</span>
                 <span className="fw-semibold text-dark">hr@satyasaielectricals.com</span>
               </div>
-              <div className="d-flex justify-content-between">
-                <span className="text-muted">Default Super Admin:</span>
-                <span className="fw-semibold text-primary">admin@erp.com</span>
-              </div>
             </div>
 
-            <div className="d-flex gap-2">
+            <div className="d-flex">
               <button
                 type="button"
-                className="btn btn-outline-secondary w-50 btn-sm rounded-3 py-2 fw-semibold"
-                onClick={() => {
-                  handleQuickFill(QUICK_ROLES[2]);
-                  setShowForgotModal(false);
-                }}
-              >
-                Fill Admin Login
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary w-50 btn-sm rounded-3 py-2 fw-semibold"
+                className="btn btn-primary w-100 btn-sm rounded-3 py-2 fw-semibold"
                 style={{ backgroundColor: '#0052cc', borderColor: '#0052cc' }}
                 onClick={() => setShowForgotModal(false)}
               >

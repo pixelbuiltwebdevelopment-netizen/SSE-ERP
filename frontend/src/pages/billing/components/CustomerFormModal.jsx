@@ -76,10 +76,6 @@ const CustomerFormModal = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!form.customerName.trim() || !form.mobile.trim()) {
-      setError('User / Company Name and Mobile Number are required.');
-      return;
-    }
 
     setSaving(true);
     try {
@@ -126,7 +122,7 @@ const CustomerFormModal = ({
         {error && <div className="alert alert-danger small py-2 mb-3">{error}</div>}
         <div className="row g-3">
           <div className="col-12">
-            <label className="erp-label">User Type *</label>
+            <label className="erp-label">User Type</label>
             <div className="d-flex flex-wrap gap-2">
               {[
                 { value: 'Customer', label: 'Customer', hint: 'Shown in Quotations & Tax Invoices' },
@@ -152,13 +148,12 @@ const CustomerFormModal = ({
           </div>
 
           <div className="col-md-6">
-            <label className="erp-label">{form.partyType} / Company Name *</label>
+            <label className="erp-label">{form.partyType} / Company Name</label>
             <input
               type="text"
               className="erp-input"
               value={form.customerName}
               onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-              required
             />
           </div>
           <div className="col-md-6">
@@ -172,13 +167,12 @@ const CustomerFormModal = ({
           </div>
 
           <div className="col-md-4">
-            <label className="erp-label">Mobile Number *</label>
+            <label className="erp-label">Mobile Number</label>
             <input
               type="text"
               className="erp-input"
               value={form.mobile}
               onChange={(e) => setForm({ ...form, mobile: e.target.value })}
-              required
             />
           </div>
           <div className="col-md-4">
@@ -245,14 +239,13 @@ const CustomerFormModal = ({
           </div>
 
           <div className="col-md-6">
-            <label className="erp-label">Billing Address *</label>
+            <label className="erp-label">Billing Address</label>
             <textarea
               className="erp-textarea"
               rows={2}
               placeholder="e.g. H.NO 17-1-382/N/13, Nagarjuna Colony, Hyderabad"
               value={form.billingAddress}
               onChange={(e) => setForm({ ...form, billingAddress: e.target.value })}
-              required
             />
           </div>
           <div className="col-md-6">

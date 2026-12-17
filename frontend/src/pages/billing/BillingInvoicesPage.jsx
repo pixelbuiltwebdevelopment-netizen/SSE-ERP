@@ -8,6 +8,7 @@ import {
   Send,
   CreditCard,
   XCircle,
+  Trash2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -156,6 +157,18 @@ const BillingInvoicesPage = () => {
     }
   };
 
+  const handleDeleteInvoice = async (inv) => {
+    if (!window.confirm(`Delete invoice ${inv.invoiceNumber}? This action cannot be undone.`)) return;
+    setError('');
+    try {
+      const res = await billingApi.deleteInvoice(inv._id);
+      setMsg(res.message || `Invoice ${inv.invoiceNumber} deleted.`);
+      fetchInvoices();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete invoice');
+    }
+  };
+
   return (
     <div className="erp-fade-in pb-4">
       <PageHeader
@@ -255,6 +268,7 @@ const BillingInvoicesPage = () => {
                   <tr key={inv._id}>
                     <td>
                       <div className="font-monospace fw-bold small text-primary">{inv.invoiceNumber}</div>
+                      {inv.reference && <small className="text-muted d-block">Ref: {inv.reference}</small>}
                       {inv.quotationNumber && <small className="text-muted">From: {inv.quotationNumber}</small>}
                       {inv.creditNoteNumber && <small className="text-danger d-block">CN: {inv.creditNoteNumber}</small>}
                     </td>
@@ -314,6 +328,16 @@ const BillingInvoicesPage = () => {
                             title="Cancel / Credit Note"
                           >
                             <XCircle size={13} />
+                          </button>
+                        )}
+                        {Number(inv.totalPaid || 0) === 0 && (
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn-danger-outline erp-btn-sm"
+                            onClick={() => handleDeleteInvoice(inv)}
+                            title="Delete Invoice"
+                          >
+                            <Trash2 size={13} />
                           </button>
                         )}
                       </div>

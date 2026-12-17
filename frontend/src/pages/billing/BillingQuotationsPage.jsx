@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ArrowRightCircle,
   XCircle,
+  Trash2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -86,6 +87,18 @@ const BillingQuotationsPage = () => {
       fetchQuotations();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to duplicate quotation');
+    }
+  };
+
+  const handleDelete = async (q) => {
+    if (!window.confirm(`Delete quotation ${q.quotationNumber}? This action cannot be undone.`)) return;
+    setError('');
+    try {
+      const res = await billingApi.deleteQuotation(q._id);
+      setMsg(res.message || `Quotation ${q.quotationNumber} deleted.`);
+      fetchQuotations();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete quotation');
     }
   };
 
@@ -208,6 +221,9 @@ const BillingQuotationsPage = () => {
                   <tr key={q._id}>
                     <td>
                       <div className="font-monospace fw-bold small text-primary">{q.quotationNumber}</div>
+                      {q.reference && (
+                        <small className="text-muted d-block">Ref: {q.reference}</small>
+                      )}
                       {q.convertedInvoiceId && (
                         <small className="text-muted">Inv: {q.convertedInvoiceId.invoiceNumber}</small>
                       )}
@@ -277,6 +293,14 @@ const BillingQuotationsPage = () => {
                             </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          className="erp-btn erp-btn-danger-outline erp-btn-sm"
+                          onClick={() => handleDelete(q)}
+                          title="Delete Quotation"
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </td>
                   </tr>

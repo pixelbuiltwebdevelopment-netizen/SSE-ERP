@@ -23,6 +23,63 @@ const generateCode = async (counterKey, prefix, pad = 4) => {
 
 const normalizeBillType = (val) => (val === 'WITHOUT_GST' ? 'WITHOUT_GST' : 'WITH_GST');
 
+const DEFAULT_VISIBLE_COLUMNS = {
+  brandCat: true,
+  hsn: true,
+  qty: true,
+  unit: true,
+  lp: true,
+  disc: false,
+  rate: true,
+  gst: true,
+  lineTotal: true,
+};
+
+const sanitizeVisibleColumns = (cols = {}) => ({
+  brandCat: cols.brandCat !== undefined ? Boolean(cols.brandCat) : DEFAULT_VISIBLE_COLUMNS.brandCat,
+  hsn: cols.hsn !== undefined ? Boolean(cols.hsn) : DEFAULT_VISIBLE_COLUMNS.hsn,
+  qty: cols.qty !== undefined ? Boolean(cols.qty) : DEFAULT_VISIBLE_COLUMNS.qty,
+  unit: cols.unit !== undefined ? Boolean(cols.unit) : DEFAULT_VISIBLE_COLUMNS.unit,
+  lp:
+    cols.lp !== undefined
+      ? Boolean(cols.lp)
+      : cols.rate !== undefined
+      ? Boolean(cols.rate)
+      : DEFAULT_VISIBLE_COLUMNS.lp,
+  disc: cols.disc !== undefined ? Boolean(cols.disc) : DEFAULT_VISIBLE_COLUMNS.disc,
+  rate: cols.rate !== undefined ? Boolean(cols.rate) : DEFAULT_VISIBLE_COLUMNS.rate,
+  gst: cols.gst !== undefined ? Boolean(cols.gst) : DEFAULT_VISIBLE_COLUMNS.gst,
+  lineTotal: cols.lineTotal !== undefined ? Boolean(cols.lineTotal) : DEFAULT_VISIBLE_COLUMNS.lineTotal,
+});
+
+const normalizeDocumentDisplayOptions = (body = {}, fallback = {}) => {
+  const reference =
+    body.reference !== undefined
+      ? String(body.reference || '').trim()
+      : String(fallback.reference || '').trim();
+  const showRefBox =
+    body.showRefBox !== undefined
+      ? Boolean(body.showRefBox)
+      : body.reference !== undefined
+      ? Boolean(reference)
+      : fallback.showRefBox !== undefined
+      ? Boolean(fallback.showRefBox)
+      : Boolean(reference);
+  const showStamp =
+    body.showStamp !== undefined
+      ? Boolean(body.showStamp)
+      : fallback.showStamp !== undefined
+      ? Boolean(fallback.showStamp)
+      : true;
+  const showSignature =
+    body.showSignature !== undefined
+      ? Boolean(body.showSignature)
+      : fallback.showSignature !== undefined
+      ? Boolean(fallback.showSignature)
+      : true;
+  return { reference, showRefBox, showStamp, showSignature };
+};
+
 const getOrCreateSettings = async () => {
   let settings = await CompanyDocumentSettings.findOne({ settingsKey: 'PRIMARY' });
   if (!settings) {
@@ -257,9 +314,9 @@ const getExistingCompaniesForCustomerImport = asyncHandler(async (req, res) => {
 
 const createCustomer = asyncHandler(async (req, res) => {
   const {
-    customerName,
+    customerName = '',
     contactPerson = '',
-    mobile,
+    mobile = '',
     email = '',
     gstin = '',
     pan = '',
@@ -274,45 +331,55 @@ const createCustomer = asyncHandler(async (req, res) => {
     linkedCompanyId = null,
   } = req.body;
 
-  if (!customerName || !customerName.trim()) throw new ApiError(400, 'Name is required');
-  if (!mobile || !mobile.trim()) throw new ApiError(400, 'Mobile number is required');
+  const trimmedName = (customerName || '').trim();
+  const trimmedMobile = (mobile || '').trim();
+  const trimmedEmail = (email || '').trim().toLowerCase();
+  const trimmedGstin = (gstin || '').trim().toUpperCase();
 
   const resolvedPartyType = partyType === 'Buyer' ? 'Buyer' : 'Customer';
 
-  // Avoid duplicate user registrations (check mobile, GSTIN, or exact name+email)
-  const dupConditions = [{ mobile: mobile.trim() }];
-  if (gstin && gstin.trim()) {
-    dupConditions.push({ gstin: gstin.trim().toUpperCase() });
+  // Avoid duplicate user registrations (check non-empty mobile, GSTIN, or exact name+email)
+  const dupConditions = [];
+  if (trimmedMobile) {
+    dupConditions.push({ mobile: trimmedMobile });
   }
-  if (email && email.trim()) {
-    dupConditions.push({ email: email.trim().toLowerCase(), customerName: new RegExp(`^${customerName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+  if (trimmedGstin) {
+    dupConditions.push({ gstin: trimmedGstin });
+  }
+  if (trimmedEmail && trimmedName) {
+    dupConditions.push({
+      email: trimmedEmail,
+      customerName: new RegExp(`^${trimmedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+    });
   }
 
-  const existing = await BillingCustomer.findOne({ $or: dupConditions }).lean();
-  if (existing) {
-    throw new ApiError(
-      409,
-      `Duplicate billing user detected (${existing.customerCode}: ${existing.customerName}, Mobile: ${existing.mobile})`
-    );
+  if (dupConditions.length > 0) {
+    const existing = await BillingCustomer.findOne({ $or: dupConditions }).lean();
+    if (existing) {
+      throw new ApiError(
+        409,
+        `Duplicate billing user detected (${existing.customerCode}: ${existing.customerName}, Mobile: ${existing.mobile})`
+      );
+    }
   }
 
   const customerCode = await generateCode('CUSTOMER', 'CUST', 4);
   const customer = await BillingCustomer.create({
     customerCode,
-    customerName: customerName.trim(),
-    contactPerson: contactPerson.trim(),
-    mobile: mobile.trim(),
-    email: email.trim().toLowerCase(),
-    gstin: gstin.trim().toUpperCase(),
-    pan: pan.trim().toUpperCase(),
-    billingAddress: billingAddress.trim(),
-    shippingAddress: (shippingAddress || billingAddress).trim(),
-    state: state.trim(),
-    stateCode: stateCode.trim(),
-    pinCode: pinCode.trim(),
+    customerName: trimmedName,
+    contactPerson: (contactPerson || '').trim(),
+    mobile: trimmedMobile,
+    email: trimmedEmail,
+    gstin: trimmedGstin,
+    pan: (pan || '').trim().toUpperCase(),
+    billingAddress: (billingAddress || '').trim(),
+    shippingAddress: (shippingAddress || billingAddress || '').trim(),
+    state: (state || '').trim(),
+    stateCode: (stateCode || '').trim(),
+    pinCode: (pinCode || '').trim(),
     customerType,
     partyType: resolvedPartyType,
-    notes: notes.trim(),
+    notes: (notes || '').trim(),
     linkedCompanyId: linkedCompanyId || null,
     isActive: true,
     createdBy: req.user._id,
@@ -388,6 +455,7 @@ const getQuotations = asyncHandler(async (req, res) => {
     const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     filter.$or = [
       { quotationNumber: regex },
+      { reference: regex },
       { 'customerSnapshot.customerName': regex },
       { 'customerSnapshot.mobile': regex },
       { 'customerSnapshot.gstin': regex },
@@ -467,6 +535,7 @@ const createQuotation = asyncHandler(async (req, res) => {
   const quotationNumber = await generateCode(`QTN_${year}`, prefix, 4);
 
   const qtnStatus = status === 'Sent' ? 'Sent' : 'Draft';
+  const displayOpts = normalizeDocumentDisplayOptions(req.body);
 
   await syncEmptyCustomerBillingAddress(customer, customerBillingAddress);
 
@@ -502,6 +571,8 @@ const createQuotation = asyncHandler(async (req, res) => {
     amountInWords: totals.amountInWords,
     termsAndConditions: termsAndConditions ?? settings.defaultQuotationTerms,
     notes,
+    visibleColumns: sanitizeVisibleColumns(req.body.visibleColumns),
+    ...displayOpts,
     status: qtnStatus,
     statusHistory: [
       {
@@ -610,6 +681,12 @@ const updateQuotation = asyncHandler(async (req, res) => {
   quotation.amountInWords = totals.amountInWords;
   if (termsAndConditions !== undefined) quotation.termsAndConditions = termsAndConditions;
   if (notes !== undefined) quotation.notes = notes;
+  if (req.body.visibleColumns) quotation.visibleColumns = sanitizeVisibleColumns(req.body.visibleColumns);
+  const displayOpts = normalizeDocumentDisplayOptions(req.body, quotation);
+  quotation.reference = displayOpts.reference;
+  quotation.showRefBox = displayOpts.showRefBox;
+  quotation.showStamp = displayOpts.showStamp;
+  quotation.showSignature = displayOpts.showSignature;
   if (status && ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'].includes(status) && status !== quotation.status) {
     quotation.status = status;
     quotation.statusHistory.push({
@@ -623,6 +700,31 @@ const updateQuotation = asyncHandler(async (req, res) => {
   await quotation.save();
 
   res.status(200).json(new ApiResponse(200, quotation, 'Quotation updated successfully'));
+});
+
+const deleteQuotation = asyncHandler(async (req, res) => {
+  const quotation = await Quotation.findById(req.params.id);
+  if (!quotation) throw new ApiError(404, 'Quotation not found');
+
+  await Promise.all([
+    ProformaInvoice.updateMany({ quotationId: quotation._id }, { $set: { quotationId: null } }),
+    Invoice.updateMany({ quotationId: quotation._id }, { $set: { quotationId: null } }),
+  ]);
+
+  await quotation.deleteOne();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'QUOTATION_DELETED',
+    module: 'billing',
+    resourceId: quotation._id.toString(),
+    description: `Deleted quotation ${quotation.quotationNumber}`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, { _id: quotation._id }, `Quotation ${quotation.quotationNumber} deleted successfully`));
 });
 
 const updateQuotationStatus = asyncHandler(async (req, res) => {
@@ -707,6 +809,8 @@ const duplicateQuotation = asyncHandler(async (req, res) => {
     amountInWords: source.amountInWords,
     termsAndConditions: source.termsAndConditions,
     notes: source.notes,
+    visibleColumns: sanitizeVisibleColumns(source.visibleColumns),
+    ...normalizeDocumentDisplayOptions({}, source),
     status: 'Draft',
     copiedFromQuotationId: source._id,
     statusHistory: [
@@ -785,6 +889,8 @@ const convertQuotationToInvoice = asyncHandler(async (req, res) => {
     status: initialStatus,
     termsAndConditions: settings.defaultInvoiceTerms || quotation.termsAndConditions,
     notes: quotation.notes,
+    visibleColumns: sanitizeVisibleColumns(quotation.visibleColumns),
+    ...normalizeDocumentDisplayOptions(req.body, quotation),
     issuedBy: issueImmediately ? req.user._id : null,
     issuedAt: issueImmediately ? new Date() : null,
     createdBy: req.user._id,
@@ -885,6 +991,8 @@ const convertQuotationToProforma = asyncHandler(async (req, res) => {
     amountInWords: quotation.amountInWords,
     termsAndConditions: settings.defaultProformaTerms || quotation.termsAndConditions,
     notes: quotation.notes,
+    visibleColumns: sanitizeVisibleColumns(quotation.visibleColumns),
+    ...normalizeDocumentDisplayOptions(req.body, quotation),
     status: initialStatus,
     issuedBy: issueImmediately ? req.user._id : null,
     issuedAt: issueImmediately ? new Date() : null,
@@ -917,28 +1025,6 @@ const convertQuotationToProforma = asyncHandler(async (req, res) => {
 // ============================================================================
 // PROFORMA INVOICE MANAGEMENT (WANTING PRODUCTS / STOCK TRACKING, NON-LEDGER)
 // ============================================================================
-
-const DEFAULT_PROFORMA_COLUMNS = {
-  brandCat: true,
-  hsn: true,
-  qty: true,
-  unit: true,
-  rate: true,
-  disc: false,
-  gst: true,
-  lineTotal: true,
-};
-
-const sanitizeVisibleColumns = (cols = {}) => ({
-  brandCat: cols.brandCat !== undefined ? Boolean(cols.brandCat) : DEFAULT_PROFORMA_COLUMNS.brandCat,
-  hsn: cols.hsn !== undefined ? Boolean(cols.hsn) : DEFAULT_PROFORMA_COLUMNS.hsn,
-  qty: cols.qty !== undefined ? Boolean(cols.qty) : DEFAULT_PROFORMA_COLUMNS.qty,
-  unit: cols.unit !== undefined ? Boolean(cols.unit) : DEFAULT_PROFORMA_COLUMNS.unit,
-  rate: cols.rate !== undefined ? Boolean(cols.rate) : DEFAULT_PROFORMA_COLUMNS.rate,
-  disc: cols.disc !== undefined ? Boolean(cols.disc) : DEFAULT_PROFORMA_COLUMNS.disc,
-  gst: cols.gst !== undefined ? Boolean(cols.gst) : DEFAULT_PROFORMA_COLUMNS.gst,
-  lineTotal: cols.lineTotal !== undefined ? Boolean(cols.lineTotal) : DEFAULT_PROFORMA_COLUMNS.lineTotal,
-});
 
 const computeProformaStockSummary = (items = []) => {
   let totalWantedQty = 0;
@@ -1002,6 +1088,7 @@ const getProformaInvoices = asyncHandler(async (req, res) => {
         { proformaNumber: regex },
         { buyerPoNumber: regex },
         { quotationNumber: regex },
+        { reference: regex },
         { 'customerSnapshot.customerName': regex },
         { 'customerSnapshot.mobile': regex },
         { 'customerSnapshot.gstin': regex },
@@ -1146,6 +1233,7 @@ const createProformaInvoice = asyncHandler(async (req, res) => {
     amountInWords: totals.amountInWords,
     termsAndConditions: termsAndConditions ?? settings.defaultProformaTerms,
     notes,
+    ...normalizeDocumentDisplayOptions(req.body),
     status: piStatus,
     issuedBy: piStatus === 'Issued' ? req.user._id : null,
     issuedAt: piStatus === 'Issued' ? new Date() : null,
@@ -1271,6 +1359,11 @@ const updateProformaInvoice = asyncHandler(async (req, res) => {
   pi.amountInWords = totals.amountInWords;
   if (req.body.termsAndConditions !== undefined) pi.termsAndConditions = req.body.termsAndConditions;
   if (req.body.notes !== undefined) pi.notes = req.body.notes;
+  const displayOpts = normalizeDocumentDisplayOptions(req.body, pi);
+  pi.reference = displayOpts.reference;
+  pi.showRefBox = displayOpts.showRefBox;
+  pi.showStamp = displayOpts.showStamp;
+  pi.showSignature = displayOpts.showSignature;
 
   const nextStatus = req.body.status;
   if (nextStatus && ['Draft', 'Issued', 'Approved', 'Cancelled'].includes(nextStatus) && nextStatus !== pi.status) {
@@ -1293,6 +1386,26 @@ const updateProformaInvoice = asyncHandler(async (req, res) => {
   await pi.save();
 
   res.status(200).json(new ApiResponse(200, pi, 'Proforma Invoice updated successfully'));
+});
+
+const deleteProformaInvoice = asyncHandler(async (req, res) => {
+  const pi = await ProformaInvoice.findById(req.params.id);
+  if (!pi) throw new ApiError(404, 'Proforma Invoice not found');
+
+  await pi.deleteOne();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'PROFORMA_INVOICE_DELETED',
+    module: 'billing',
+    resourceId: pi._id.toString(),
+    description: `Deleted Proforma Invoice ${pi.proformaNumber}`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, { _id: pi._id }, `Proforma Invoice ${pi.proformaNumber} deleted successfully`));
 });
 
 const updateProformaInvoiceStatus = asyncHandler(async (req, res) => {
@@ -1490,6 +1603,7 @@ const duplicateProformaInvoice = asyncHandler(async (req, res) => {
     amountInWords: source.amountInWords,
     termsAndConditions: source.termsAndConditions,
     notes: source.notes,
+    ...normalizeDocumentDisplayOptions({}, source),
     status: 'Draft',
     statusHistory: [
       {
@@ -1566,6 +1680,8 @@ const convertProformaToInvoice = asyncHandler(async (req, res) => {
     status: initialStatus,
     termsAndConditions: settings.defaultInvoiceTerms || pi.termsAndConditions,
     notes: [pi.buyerPoNumber ? `Buyer PO: ${pi.buyerPoNumber}` : '', pi.notes].filter(Boolean).join(' | '),
+    visibleColumns: sanitizeVisibleColumns(pi.visibleColumns),
+    ...normalizeDocumentDisplayOptions(req.body, pi),
     issuedBy: issueImmediately ? req.user._id : null,
     issuedAt: issueImmediately ? new Date() : null,
     createdBy: req.user._id,
@@ -1639,6 +1755,7 @@ const getInvoices = asyncHandler(async (req, res) => {
     filter.$or = [
       { invoiceNumber: regex },
       { quotationNumber: regex },
+      { reference: regex },
       { 'customerSnapshot.customerName': regex },
       { 'customerSnapshot.mobile': regex },
       { 'customerSnapshot.gstin': regex },
@@ -1761,6 +1878,8 @@ const createInvoice = asyncHandler(async (req, res) => {
     status: initialStatus,
     termsAndConditions: termsAndConditions ?? settings.defaultInvoiceTerms,
     notes,
+    visibleColumns: sanitizeVisibleColumns(req.body.visibleColumns),
+    ...normalizeDocumentDisplayOptions(req.body),
     issuedBy: initialStatus === 'Issued' ? req.user._id : null,
     issuedAt: initialStatus === 'Issued' ? new Date() : null,
     createdBy: req.user._id,
@@ -1859,6 +1978,12 @@ const updateInvoice = asyncHandler(async (req, res) => {
   invoice.outstandingBalance = round2(Math.max(0, totals.grandTotal - invoice.totalPaid));
   if (req.body.termsAndConditions !== undefined) invoice.termsAndConditions = req.body.termsAndConditions;
   if (req.body.notes !== undefined) invoice.notes = req.body.notes;
+  if (req.body.visibleColumns) invoice.visibleColumns = sanitizeVisibleColumns(req.body.visibleColumns);
+  const displayOpts = normalizeDocumentDisplayOptions(req.body, invoice);
+  invoice.reference = displayOpts.reference;
+  invoice.showRefBox = displayOpts.showRefBox;
+  invoice.showStamp = displayOpts.showStamp;
+  invoice.showSignature = displayOpts.showSignature;
   invoice.updatedBy = req.user._id;
 
   await invoice.save();
@@ -1875,6 +2000,49 @@ const updateInvoice = asyncHandler(async (req, res) => {
   });
 
   res.status(200).json(new ApiResponse(200, invoice, 'Invoice updated successfully'));
+});
+
+const deleteInvoice = asyncHandler(async (req, res) => {
+  const invoice = await Invoice.findById(req.params.id);
+  if (!invoice) throw new ApiError(404, 'Invoice not found');
+
+  const activePaymentCount = await BillingPayment.countDocuments({
+    invoiceId: invoice._id,
+    isReversed: false,
+  });
+  if (Number(invoice.totalPaid || 0) > 0 || activePaymentCount > 0) {
+    throw new ApiError(
+      400,
+      'Cannot delete an invoice with recorded payments. Only unpaid invoices without payments can be deleted.'
+    );
+  }
+
+  await Promise.all([
+    Quotation.updateMany(
+      { convertedInvoiceId: invoice._id },
+      { $set: { convertedInvoiceId: null, status: 'Accepted' } }
+    ),
+    ProformaInvoice.updateMany(
+      { convertedInvoiceId: invoice._id },
+      { $set: { convertedInvoiceId: null, convertedInvoiceNumber: '', status: 'Issued' } }
+    ),
+    BillingPayment.deleteMany({ invoiceId: invoice._id }),
+  ]);
+
+  await invoice.deleteOne();
+
+  await logActivity({
+    userId: req.user._id,
+    userName: req.user.name,
+    userEmail: req.user.email,
+    action: 'INVOICE_DELETED',
+    module: 'billing',
+    resourceId: invoice._id.toString(),
+    description: `Deleted invoice ${invoice.invoiceNumber}`,
+    req,
+  });
+
+  res.status(200).json(new ApiResponse(200, { _id: invoice._id }, `Invoice ${invoice.invoiceNumber} deleted successfully`));
 });
 
 const issueInvoice = asyncHandler(async (req, res) => {
@@ -2554,6 +2722,7 @@ module.exports = {
   getQuotationById,
   createQuotation,
   updateQuotation,
+  deleteQuotation,
   updateQuotationStatus,
   duplicateQuotation,
   convertQuotationToInvoice,
@@ -2562,6 +2731,7 @@ module.exports = {
   getProformaInvoiceById,
   createProformaInvoice,
   updateProformaInvoice,
+  deleteProformaInvoice,
   updateProformaInvoiceStatus,
   updateProformaStockTracking,
   duplicateProformaInvoice,
@@ -2570,6 +2740,7 @@ module.exports = {
   getInvoiceById,
   createInvoice,
   updateInvoice,
+  deleteInvoice,
   issueInvoice,
   cancelInvoice,
   getPayments,

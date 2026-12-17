@@ -13,13 +13,14 @@ const FIXED_DOCUMENT_BILLING_ADDRESS = [
   'Hyderabad, TELANGANA, 500059',
 ].join('\n');
 
-const DEFAULT_PROFORMA_COLUMNS = {
+const DEFAULT_VISIBLE_COLUMNS = {
   brandCat: true,
   hsn: true,
   qty: true,
   unit: true,
-  rate: true,
+  lp: true,
   disc: false,
+  rate: true,
   gst: true,
   lineTotal: true,
 };
@@ -73,6 +74,10 @@ const CommercialDocBuilderModal = ({
   });
   const [termsAndConditions, setTermsAndConditions] = useState('');
   const [notes, setNotes] = useState('');
+  const [reference, setReference] = useState('');
+  const [showRefBox, setShowRefBox] = useState(false);
+  const [showStamp, setShowStamp] = useState(true);
+  const [showSignature, setShowSignature] = useState(true);
   const [amendmentReason, setAmendmentReason] = useState('');
 
   const [productSearch, setProductSearch] = useState('');
@@ -88,7 +93,7 @@ const CommercialDocBuilderModal = ({
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
   const partyPickerRef = useRef(null);
   const [enableItemDiscount, setEnableItemDiscount] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState(DEFAULT_PROFORMA_COLUMNS);
+  const [visibleColumns, setVisibleColumns] = useState(DEFAULT_VISIBLE_COLUMNS);
   const [showInlineCustomer, setShowInlineCustomer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -207,9 +212,11 @@ const CommercialDocBuilderModal = ({
           setPricingMode(initialDoc.pricingMode || 'TAX_EXCLUSIVE');
           setBillType(initialDoc.billType === 'WITHOUT_GST' ? 'WITHOUT_GST' : 'WITH_GST');
           const loadedItemDisc = (initialDoc.items || []).some((it) => Number(it.discountPercentage) > 0);
+          const rawVc = initialDoc.visibleColumns || {};
           setVisibleColumns({
-            ...DEFAULT_PROFORMA_COLUMNS,
-            ...(initialDoc.visibleColumns || {}),
+            ...DEFAULT_VISIBLE_COLUMNS,
+            ...rawVc,
+            ...(rawVc.lp === undefined && rawVc.rate !== undefined ? { lp: Boolean(rawVc.rate) } : {}),
             ...(loadedItemDisc && !initialDoc.visibleColumns ? { disc: true } : {}),
           });
           setItems(
@@ -239,6 +246,13 @@ const CommercialDocBuilderModal = ({
           );
           setTermsAndConditions(initialDoc.termsAndConditions || '');
           setNotes(initialDoc.notes || '');
+          const loadedRef = initialDoc.reference || '';
+          setReference(loadedRef);
+          setShowRefBox(
+            initialDoc.showRefBox !== undefined ? Boolean(initialDoc.showRefBox) : Boolean(loadedRef)
+          );
+          setShowStamp(initialDoc.showStamp !== undefined ? Boolean(initialDoc.showStamp) : true);
+          setShowSignature(initialDoc.showSignature !== undefined ? Boolean(initialDoc.showSignature) : true);
           setAmendmentReason('');
         } else {
           setCustomerId('');
@@ -254,7 +268,7 @@ const CommercialDocBuilderModal = ({
           setConsigneeAddress('');
           setConsigneeGstin('');
           setShowConsignee(false);
-          setVisibleColumns(DEFAULT_PROFORMA_COLUMNS);
+          setVisibleColumns(DEFAULT_VISIBLE_COLUMNS);
           setPriceListId('');
           setPricingMode('TAX_EXCLUSIVE');
           setBillType('WITH_GST');
@@ -270,6 +284,10 @@ const CommercialDocBuilderModal = ({
               : s.defaultQuotationTerms || ''
           );
           setNotes('');
+          setReference('');
+          setShowRefBox(false);
+          setShowStamp(true);
+          setShowSignature(true);
           setAmendmentReason('');
         }
       } catch (err) {
@@ -495,9 +513,6 @@ const CommercialDocBuilderModal = ({
 
   const handleToggleItemDiscount = (checked) => {
     setEnableItemDiscount(checked);
-    if (isProforma) {
-      setVisibleColumns((prev) => ({ ...prev, disc: checked }));
-    }
     if (!checked) {
       setItems((prev) => prev.map((it) => ({ ...it, discountPercentage: 0 })));
     } else {
@@ -514,11 +529,8 @@ const CommercialDocBuilderModal = ({
     }
   };
 
-  const handleToggleProformaColumn = (colKey, checked) => {
+  const handleToggleColumn = (colKey, checked) => {
     setVisibleColumns((prev) => ({ ...prev, [colKey]: checked }));
-    if (colKey === 'disc') {
-      handleToggleItemDiscount(checked);
-    }
   };
 
   const applyProformaPreset = (preset) => {
@@ -528,29 +540,31 @@ const CommercialDocBuilderModal = ({
         hsn: true,
         qty: true,
         unit: true,
-        rate: false,
+        lp: false,
         disc: false,
+        rate: false,
         gst: false,
         lineTotal: false,
       });
-      handleToggleItemDiscount(false);
     } else {
-      setVisibleColumns({
+      setVisibleColumns((prev) => ({
         brandCat: true,
         hsn: true,
         qty: true,
         unit: true,
+        lp: true,
+        disc: prev.disc,
         rate: true,
-        disc: enableItemDiscount,
         gst: billType === 'WITH_GST',
         lineTotal: true,
-      });
+      }));
     }
   };
 
   const isWithoutGst = billType === 'WITHOUT_GST';
   const hasProformaPricing =
     !isProforma ||
+    visibleColumns.lp ||
     visibleColumns.rate ||
     visibleColumns.disc ||
     (!isWithoutGst && visibleColumns.gst) ||
@@ -588,9 +602,9 @@ const CommercialDocBuilderModal = ({
         customerBillingAddress: billingAddress.trim(),
         [dateField]: docDate,
         [secondaryField]: secondaryDate,
+        visibleColumns: isWithoutGst ? { ...visibleColumns, gst: false } : visibleColumns,
         ...(isProforma
           ? {
-              visibleColumns: isWithoutGst ? { ...visibleColumns, gst: false } : visibleColumns,
               buyerPoNumber,
               buyerPoDate: buyerPoDate || null,
               paymentTerms,
@@ -610,6 +624,10 @@ const CommercialDocBuilderModal = ({
         additionalCharges,
         termsAndConditions,
         notes,
+        reference: reference.trim(),
+        showRefBox: Boolean(showRefBox),
+        showStamp: Boolean(showStamp),
+        showSignature: Boolean(showSignature),
         status: targetStatus,
         ...(amendmentReason ? { amendmentReason } : {}),
       };
@@ -852,6 +870,78 @@ const CommercialDocBuilderModal = ({
                 Regime: <strong>{taxType === 'IGST' ? 'IGST' : 'CGST+SGST'}</strong>
               </small>
             )}
+          </div>
+        </div>
+
+        {/* Reference (Ref Box) & Stamp / Signature Display Options */}
+        <div className="p-2.5 rounded-3 bg-light border mb-3">
+          <div className="row g-2 align-items-end">
+            <div className="col-lg-5 col-md-6">
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <label className="erp-label mb-0">Ref / Reference</label>
+                <label
+                  className="d-inline-flex align-items-center gap-1.5 small text-muted mb-0"
+                  style={{ cursor: 'pointer', fontSize: '0.75rem' }}
+                >
+                  <input
+                    type="checkbox"
+                    className="form-check-input m-0"
+                    checked={showRefBox}
+                    onChange={(e) => setShowRefBox(e.target.checked)}
+                  />
+                  <span>Show Ref Box on PDF</span>
+                </label>
+              </div>
+              <input
+                type="text"
+                className="erp-input"
+                placeholder="e.g. Enquiry / PO / Verbal Ref (shown in box below Dispatch From)"
+                value={reference}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setReference(val);
+                  setShowRefBox(Boolean(val.trim()));
+                }}
+              />
+            </div>
+            <div className="col-lg-7 col-md-6">
+              <label className="erp-label mb-1">
+                PDF Stamp &amp; Signature{' '}
+                <span className="text-muted fw-normal">(Only enabled items display on PDF)</span>
+              </label>
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <label
+                  className={`form-check form-switch d-inline-flex align-items-center gap-2 mb-0 px-2.5 py-1.5 rounded-2 border ${
+                    showStamp ? 'bg-primary bg-opacity-10 border-primary' : 'bg-white'
+                  }`}
+                  style={{ cursor: 'pointer', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+                >
+                  <input
+                    type="checkbox"
+                    className="form-check-input m-0"
+                    role="switch"
+                    checked={showStamp}
+                    onChange={(e) => setShowStamp(e.target.checked)}
+                  />
+                  <span className="fw-semibold text-dark">Enable Stamp</span>
+                </label>
+                <label
+                  className={`form-check form-switch d-inline-flex align-items-center gap-2 mb-0 px-2.5 py-1.5 rounded-2 border ${
+                    showSignature ? 'bg-primary bg-opacity-10 border-primary' : 'bg-white'
+                  }`}
+                  style={{ cursor: 'pointer', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+                >
+                  <input
+                    type="checkbox"
+                    className="form-check-input m-0"
+                    role="switch"
+                    checked={showSignature}
+                    onChange={(e) => setShowSignature(e.target.checked)}
+                  />
+                  <span className="fw-semibold text-dark">Enable Signature</span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1217,14 +1307,14 @@ const CommercialDocBuilderModal = ({
           )}
         </div>
 
-        {/* Proforma Field Customization Bar */}
-        {isProforma && (
-          <div className="p-2.5 rounded-3 bg-white border mb-3">
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-              <div className="d-flex align-items-center gap-2 small fw-bold text-dark">
-                <SlidersHorizontal size={14} className="text-primary" />
-                <span>Customize Proforma Columns (Table &amp; PDF)</span>
-              </div>
+        {/* Column Visibility Customization Bar (Table & PDF) */}
+        <div className="p-2.5 rounded-3 bg-white border mb-3">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div className="d-flex align-items-center gap-2 small fw-bold text-dark">
+              <SlidersHorizontal size={14} className="text-primary" />
+              <span>{isProforma ? 'Customize Proforma Columns (Table & PDF)' : 'Customize Columns (Table & PDF)'}</span>
+            </div>
+            {isProforma && (
               <div className="d-flex gap-1.5">
                 <button
                   type="button"
@@ -1243,64 +1333,67 @@ const CommercialDocBuilderModal = ({
                   Full Invoice Fields
                 </button>
               </div>
-            </div>
-            <div className="d-flex flex-wrap gap-2">
-              {[
-                { key: 'brandCat', label: 'Brand / Cat. No.' },
-                { key: 'hsn', label: 'HSN' },
-                { key: 'qty', label: 'Qty' },
-                { key: 'unit', label: 'Unit' },
-                { key: 'rate', label: 'Rate (₹)' },
-                { key: 'disc', label: 'Disc %' },
-                ...(!isWithoutGst ? [{ key: 'gst', label: 'GST %' }] : []),
-                { key: 'lineTotal', label: 'Line Total' },
-              ].map((col) => {
-                const checked = Boolean(visibleColumns[col.key]);
-                return (
-                  <label
-                    key={col.key}
-                    className={`d-inline-flex align-items-center gap-1.5 px-2.5 py-1 rounded-2 border small ${
-                      checked ? 'bg-primary bg-opacity-10 border-primary text-primary fw-semibold' : 'bg-light text-muted'
-                    }`}
-                    style={{ cursor: 'pointer', fontSize: '0.77rem' }}
-                  >
-                    <input
-                      type="checkbox"
-                      className="form-check-input m-0"
-                      checked={checked}
-                      onChange={(e) => handleToggleProformaColumn(col.key, e.target.checked)}
-                    />
-                    <span>{col.label}</span>
-                  </label>
-                );
-              })}
-            </div>
+            )}
           </div>
-        )}
+          <div className="d-flex flex-wrap gap-2">
+            {[
+              { key: 'brandCat', label: 'Brand / Cat. No.' },
+              { key: 'hsn', label: 'HSN' },
+              { key: 'qty', label: isProforma ? 'Wanted Qty' : 'Qty' },
+              { key: 'unit', label: 'Unit' },
+              { key: 'lp', label: 'LP (₹)' },
+              { key: 'disc', label: 'Disc %' },
+              { key: 'rate', label: 'Rate (₹)' },
+              ...(!isWithoutGst ? [{ key: 'gst', label: 'GST %' }] : []),
+              { key: 'lineTotal', label: 'Line Total' },
+            ].map((col) => {
+              const checked = Boolean(visibleColumns[col.key]);
+              return (
+                <label
+                  key={col.key}
+                  className={`d-inline-flex align-items-center gap-1.5 px-2.5 py-1 rounded-2 border small ${
+                    checked ? 'bg-primary bg-opacity-10 border-primary text-primary fw-semibold' : 'bg-light text-muted'
+                  }`}
+                  style={{ cursor: 'pointer', fontSize: '0.77rem' }}
+                >
+                  <input
+                    type="checkbox"
+                    className="form-check-input m-0"
+                    checked={checked}
+                    onChange={(e) => handleToggleColumn(col.key, e.target.checked)}
+                  />
+                  <span>{col.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Line Items Table */}
         {(() => {
-          const showBrandCatCol = !isProforma || visibleColumns.brandCat;
-          const showHsnCol = !isProforma || visibleColumns.hsn;
-          const showQtyCol = !isProforma || visibleColumns.qty;
-          const showUnitCol = !isProforma || visibleColumns.unit;
-          const showRateCol = !isProforma || visibleColumns.rate;
-          const showDiscCol = !isProforma || visibleColumns.disc;
-          const showGstCol = !isWithoutGst && (!isProforma || visibleColumns.gst);
-          const showLineTotalCol = !isProforma || visibleColumns.lineTotal;
+          const showBrandCatCol = Boolean(visibleColumns.brandCat);
+          const showHsnCol = Boolean(visibleColumns.hsn);
+          const showQtyCol = Boolean(visibleColumns.qty);
+          const showUnitCol = Boolean(visibleColumns.unit);
+          const showLpCol = Boolean(visibleColumns.lp);
+          const showDiscCol = Boolean(visibleColumns.disc);
+          const showNetRateCol = Boolean(visibleColumns.rate);
+          const showGstCol = !isWithoutGst && Boolean(visibleColumns.gst);
+          const showLineTotalCol = Boolean(visibleColumns.lineTotal);
           const colSpanCount =
             2 +
             (showHsnCol ? 1 : 0) +
             (showQtyCol ? 1 : 0) +
             (showUnitCol ? 1 : 0) +
-            (showRateCol ? 1 : 0) +
+            (showLpCol ? 1 : 0) +
             (showDiscCol ? 1 : 0) +
+            (showNetRateCol ? 1 : 0) +
             (showGstCol ? 1 : 0) +
             (showLineTotalCol ? 1 : 0);
 
           return (
             <div className="table-responsive border rounded-3 mb-3">
-              <table className="erp-table" style={{ minWidth: hasProformaPricing ? '820px' : '560px' }}>
+              <table className="erp-table" style={{ minWidth: hasProformaPricing ? '920px' : '560px' }}>
                 <thead>
                   <tr>
                     <th style={{ minWidth: '230px', padding: '0.6rem 0.5rem' }}>
@@ -1313,7 +1406,7 @@ const CommercialDocBuilderModal = ({
                       </th>
                     )}
                     {showUnitCol && <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>Unit</th>}
-                    {showRateCol && <th style={{ width: '115px', minWidth: '105px', padding: '0.6rem 0.45rem' }}>Rate (₹)</th>}
+                    {showLpCol && <th style={{ width: '115px', minWidth: '105px', padding: '0.6rem 0.45rem' }}>LP (₹)</th>}
                     {showDiscCol && (
                       <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>
                         Disc %
@@ -1323,6 +1416,9 @@ const CommercialDocBuilderModal = ({
                           </span>
                         )}
                       </th>
+                    )}
+                    {showNetRateCol && (
+                      <th className="text-end" style={{ width: '105px', minWidth: '95px', padding: '0.6rem 0.5rem' }}>Rate (₹)</th>
                     )}
                     {showGstCol && <th style={{ width: '85px', minWidth: '75px', padding: '0.6rem 0.45rem' }}>GST %</th>}
                     {showLineTotalCol && (
@@ -1342,6 +1438,10 @@ const CommercialDocBuilderModal = ({
                     items.map((it, idx) => {
                       const g = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
                       const d = g * ((Number(it.discountPercentage) || 0) / 100);
+                      const effDiscPct = enableItemDiscount
+                        ? Math.max(0, Math.min(100, Number(it.discountPercentage) || 0))
+                        : 0;
+                      const discountedUnitRate = (Number(it.unitPrice) || 0) * (1 - effDiscPct / 100);
                       const taxable = pricingMode === 'TAX_INCLUSIVE' ? (g - d) / (1 + (Number(it.gstPercentage) || 0) / 100) : g - d;
                       const total = pricingMode === 'TAX_INCLUSIVE' ? g - d : taxable * (1 + (Number(it.gstPercentage) || 0) / 100);
                       const compactInputStyle = { padding: '0.42rem 0.55rem', fontSize: '0.84rem' };
@@ -1413,7 +1513,7 @@ const CommercialDocBuilderModal = ({
                               />
                             </td>
                           )}
-                          {showRateCol && (
+                          {showLpCol && (
                             <td style={compactCellStyle}>
                               <input
                                 type="text"
@@ -1438,6 +1538,11 @@ const CommercialDocBuilderModal = ({
                                 value={enableItemDiscount ? it.discountPercentage : 0}
                                 onChange={(e) => updateItem(idx, { discountPercentage: sanitizeNumericInput(e.target.value) })}
                               />
+                            </td>
+                          )}
+                          {showNetRateCol && (
+                            <td className="text-end fw-semibold small text-dark" style={{ padding: '0.55rem 0.5rem', whiteSpace: 'nowrap' }}>
+                              {formatINR(discountedUnitRate)}
                             </td>
                           )}
                           {showGstCol && (

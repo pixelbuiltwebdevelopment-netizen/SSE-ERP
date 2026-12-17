@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { useSocket } from '../providers/SocketProvider';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Menu,
   CheckCircle2,
   Calendar,
-  Wifi,
-  WifiOff,
   User,
   Settings,
   LogOut,
@@ -24,7 +21,6 @@ const Navbar = ({
   pageTitle = 'Dashboard',
 }) => {
   const { user } = useAuth();
-  const socket = useSocket();
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -125,7 +121,7 @@ const Navbar = ({
         </div>
       </div>
 
-      {/* ── Right: Live Date, WebSocket Pill & User Menu ── */}
+      {/* ── Right: Live Date & User Menu ── */}
       <div className="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
         {/* Date Display */}
         <div
@@ -139,22 +135,6 @@ const Navbar = ({
         >
           <Calendar size={13} className="text-primary" />
           <span>{formattedDate}</span>
-        </div>
-
-        {/* Real-Time WebSocket Pill */}
-        <div
-          className="d-none d-sm-flex align-items-center gap-1 px-2.5 py-1 rounded-pill small"
-          style={{
-            backgroundColor: socket?.connected ? 'var(--erp-success-bg)' : 'var(--erp-surface-subtle)',
-            border: `1px solid ${socket?.connected ? 'var(--erp-success-border)' : 'var(--erp-border)'}`,
-            color: socket?.connected ? 'var(--erp-success-text)' : 'var(--erp-text-muted)',
-            fontSize: '0.725rem',
-            fontWeight: 600,
-          }}
-          title={socket?.connected ? 'WebSocket connected and streaming live' : 'Connecting to real-time events...'}
-        >
-          {socket?.connected ? <Wifi size={12} /> : <WifiOff size={12} />}
-          <span>{socket?.connected ? 'Live Sync' : 'Offline'}</span>
         </div>
 
         {/* User Capsule & Quick Menu */}

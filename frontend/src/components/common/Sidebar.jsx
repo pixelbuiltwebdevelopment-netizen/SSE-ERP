@@ -73,13 +73,14 @@ const NAVIGATION_GROUPS = [
       { title: 'Payroll & Salary', path: '/salary', module: 'salary', action: 'view', icon: Wallet, alwaysVisible: true },
     ],
   },
-  {
-    groupTitle: 'GOVERNANCE',
-    groupIcon: ShieldCheck,
-    items: [
-      { title: 'Security Audit Logs', path: '/audit-logs', module: 'audit-logs', icon: FileSearch },
-    ],
-  },
+  // Hidden for now in UI: Governance / Security Audit Logs
+  // {
+  //   groupTitle: 'GOVERNANCE',
+  //   groupIcon: ShieldCheck,
+  //   items: [
+  //     { title: 'Security Audit Logs', path: '/audit-logs', module: 'audit-logs', icon: FileSearch },
+  //   ],
+  // },
 ];
 
 const BILLING_SUBMENUS = [

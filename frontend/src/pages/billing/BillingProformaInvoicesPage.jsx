@@ -11,6 +11,7 @@ import {
   ArrowRightCircle,
   XCircle,
   PackageCheck,
+  Trash2,
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -166,6 +167,18 @@ const BillingProformaInvoicesPage = () => {
     }
   };
 
+  const handleDelete = async (pi) => {
+    if (!window.confirm(`Delete Proforma Invoice ${pi.proformaNumber}? This action cannot be undone.`)) return;
+    setError('');
+    try {
+      const res = await billingApi.deleteProformaInvoice(pi._id);
+      setMsg(res.message || `Proforma Invoice ${pi.proformaNumber} deleted.`);
+      fetchProformaInvoices();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete proforma invoice');
+    }
+  };
+
   const getQtyMetrics = (pi) => {
     const wanted =
       Number(pi.totalWantedQty) > 0
@@ -182,7 +195,7 @@ const BillingProformaInvoicesPage = () => {
   const hasPricingColumns = (pi) => {
     const vc = pi.visibleColumns;
     if (!vc) return true;
-    return Boolean(vc.rate || vc.disc || vc.gst || vc.lineTotal);
+    return Boolean(vc.lp || vc.rate || vc.disc || vc.gst || vc.lineTotal);
   };
 
   return (
@@ -304,6 +317,7 @@ const BillingProformaInvoicesPage = () => {
                     <tr key={pi._id}>
                       <td>
                         <div className="font-monospace fw-bold small text-primary">{pi.proformaNumber}</div>
+                        {pi.reference && <small className="text-muted d-block">Ref: {pi.reference}</small>}
                         {pi.quotationNumber && <small className="text-muted d-block">Qtn: {pi.quotationNumber}</small>}
                         {pi.convertedInvoiceId && (
                           <small className="text-success d-block">Inv: {pi.convertedInvoiceId.invoiceNumber}</small>
@@ -412,6 +426,14 @@ const BillingProformaInvoicesPage = () => {
                               <XCircle size={13} />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn-danger-outline erp-btn-sm"
+                            onClick={() => handleDelete(pi)}
+                            title="Delete Proforma Invoice"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </td>
                     </tr>

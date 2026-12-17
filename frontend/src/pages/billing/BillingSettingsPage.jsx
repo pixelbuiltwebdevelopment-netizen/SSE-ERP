@@ -331,7 +331,10 @@ const BillingSettingsPage = () => {
               />
             </div>
             <div className="col-md-6 d-flex flex-column justify-content-end">
-              <label className="erp-label">Show Company Stamp On</label>
+              <label className="erp-label">
+                Show Company Stamp On{' '}
+                <span className="text-muted fw-normal">(Controlled per document in Create / Edit)</span>
+              </label>
               <div className="d-flex align-items-center gap-4 flex-wrap py-2">
                 <label className="d-flex align-items-center gap-2 small fw-semibold mb-0" style={{ cursor: 'pointer' }}>
                   <input
